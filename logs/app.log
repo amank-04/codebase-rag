@@ -1,0 +1,7 @@
+2026-04-28 10:21:18 | INFO | __main__ | main.py:9 | hello
+2026-04-28 10:21:34 | INFO | __main__ | main.py:9 | hello
+2026-04-28 10:26:41 | INFO | __main__ | main.py:9 | Settings(qdrant_url='http://localhost:6333', tok_k_retrieval=5)
+2026-04-28 10:27:46 | INFO | __main__ | main.py:8 | Settings(qdrant_url='http://localhost:6333', tok_k_retrieval=5)
+2026-04-28 10:30:02 | INFO | __main__ | main.py:8 | Settings(qdrant_url='http://localhost:6333', tok_k_retrieval=5)
+2026-04-28 10:30:34 | INFO | __main__ | main.py:8 | Settings(qdrant_url='NOT FOUND', tok_k_retrieval=5)
+2026-04-28 10:32:09 | INFO | __main__ | main.py:8 | Settings(qdrant_url='NOT SET', tok_k_retrieval=5, openai_api_key='NOT SET')

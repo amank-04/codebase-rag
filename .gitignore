@@ -11,3 +11,6 @@ wheels/
 
 # db data
 .qdrant_storage
+
+# environment variables
+.env
