@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "gitpython>=3.1.49",
     "llama-cloud>=2.4.1",
     "qdrant-client>=1.17.1",
 ]
