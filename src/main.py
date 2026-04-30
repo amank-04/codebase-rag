@@ -1,8 +1,8 @@
-from core.config import Settings
+from core.config import Config
 from core.logger import get_logger
 
 logger = get_logger(__name__)
-config = Settings()
+config = Config()
 
 def main():
     logger.info(config)
