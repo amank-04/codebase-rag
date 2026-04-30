@@ -8,6 +8,7 @@ config = Config()
 
 def main():
     repo_url = "https://github.com/xox402/data.git"
+
     data = repo_loader(repo_url)
     pprint(data)
 
