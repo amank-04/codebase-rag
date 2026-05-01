@@ -1,4 +1,3 @@
-from mimetypes import types_map
 from pathlib import Path
 import shutil
 import git
@@ -14,7 +13,7 @@ def repo_loader(repo_url: str) -> list[dict[str, str]]:
 
     _ = git.Repo.clone_from(repo_url, destination_folder)
 
-    data = read_files(destination_folder, repo_url)
+    data = read_files(destination_folder)
 
     return data
 
@@ -24,9 +23,9 @@ def get_username_repo(repo_url: str) -> str:
 
     return f"repos/{username}/{repo}"
 
-def read_files(root_dir: str, repo_url: str)-> list[dict[str, str]]:
+def read_files(root_dir: str)-> list[dict[str, str]]:
     ignore_files = set([".git", ".gitignore", "node_modules", "dist", "build"])
-    supported_files = set(["txt", "md", "py", "js", "ts"])
+    supported_files = set(["py", "js", "ts", "go", "java", "cpp", "sql", "ru"])
     root_path = Path(root_dir)
 
     data: list[dict[str, str]] = []
@@ -39,13 +38,25 @@ def read_files(root_dir: str, repo_url: str)-> list[dict[str, str]]:
                 file_path = parent / filename
                 try:
                     content = file_path.read_text(encoding="utf-8", errors="ignore")
+                    lang = get_language(file_path.suffix[1:])
 
                     data.append({
                         "file_path": file_path.relative_to(Path()).__str__(),
                         "content": content,
-                        "language": types_map.get(file_path.suffix) or "Unknown",
-                        "repo": repo_url
+                        "language": lang,
                     })
                 except Exception as e:
                     raise e
     return data
+
+def get_language(type: str) -> str:
+    types_map = {
+            "py": "python", "cpp": "c++", "go": "go",
+            "ts": "typescript", "js": "javascript",
+            "java": "java", "ru": "rust"
+    }
+
+    if type in types_map:
+        return types_map[type]
+
+    return type
