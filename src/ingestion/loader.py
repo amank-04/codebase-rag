@@ -1,62 +1,77 @@
 from pathlib import Path
+from core.logger import get_logger
 import shutil
 import git
+import os
+
+MAX_FILE_SIZE_MB = 1.5  # prevent huge files
 
 def repo_loader(repo_url: str) -> list[dict[str, str]]:
+    logger = get_logger(__name__)
     destination_folder = get_username_repo(repo_url)
     path = Path(destination_folder)
 
-    data: list[dict[str, str]] = []
-
+    # clean clone (later replace with pull for incremental)
     if path.exists():
-        shutil.rmtree(destination_folder)
+        logger.info("🗘 Updating the code")
+        shutil.rmtree(path)
 
-    _ = git.Repo.clone_from(repo_url, destination_folder)
+    _ = git.Repo.clone_from(repo_url, path)
 
-    data = read_files(destination_folder)
-
-    return data
+    logger.info(f"🛠️ {repo_url} cloned to {destination_folder}")
+    return read_files(path)
 
 def get_username_repo(repo_url: str) -> str:
     clean_url = repo_url.replace(".git", "").split("/")
     username, repo = clean_url[-2], clean_url[-1]
-
     return f"repos/{username}/{repo}"
 
-def read_files(root_dir: str)-> list[dict[str, str]]:
-    ignore_files = set([".git", ".gitignore", "node_modules", "dist", "build"])
-    supported_files = set(["py", "js", "ts", "go", "java", "cpp", "sql", "ru"])
-    root_path = Path(root_dir)
+def read_files(root_dir: Path) -> list[dict[str, str]]:
+    ignore_dirs = {".git", "node_modules", "dist", "build", "__pycache__"}
+    supported_ext = {"py", "js", "ts", "go", "java", "cpp", "sql", "rs"}
 
     data: list[dict[str, str]] = []
 
-    for parent, dirnames, filenames in root_path.walk():
-        dirnames[:] = ([d for d in dirnames if d not in ignore_files])
+    for parent, dirnames, filenames in os.walk(root_dir):
+        # filter directories in-place
+        dirnames[:] = [d for d in dirnames if d not in ignore_dirs]
 
         for filename in filenames:
-            if filename.split(".")[-1] in supported_files:
-                file_path = parent / filename
-                try:
-                    content = file_path.read_text(encoding="utf-8", errors="ignore")
-                    lang = get_language(file_path.suffix[1:])
+            ext = filename.split(".")[-1]
 
-                    data.append({
-                        "file_path": file_path.relative_to(Path()).__str__(),
-                        "content": content,
-                        "language": lang,
-                    })
-                except Exception as e:
-                    raise e
+            if ext not in supported_ext:
+                continue
+
+            file_path = Path(parent) / filename
+
+            # skip large files
+            if file_path.stat().st_size > MAX_FILE_SIZE_MB * 1024 * 1024:
+                continue
+
+            try:
+                content = file_path.read_text(encoding="utf-8", errors="ignore")
+                lang = get_language(ext)
+
+                data.append({
+                    "file_path": str(file_path.relative_to(root_dir)),
+                    "content": content,
+                    "language": lang,
+                })
+
+            except Exception:
+                # skip bad files instead of crashing pipeline
+                continue
+
     return data
 
-def get_language(type: str) -> str:
+def get_language(ext: str) -> str:
     types_map = {
-            "py": "python", "cpp": "c++", "go": "go",
-            "ts": "typescript", "js": "javascript",
-            "java": "java", "ru": "rust"
+        "py": "python",
+        "cpp": "cpp",
+        "go": "go",
+        "ts": "typescript",
+        "js": "javascript",
+        "java": "java",
+        "rs": "rust",
     }
-
-    if type in types_map:
-        return types_map[type]
-
-    return type
+    return types_map.get(ext, ext)

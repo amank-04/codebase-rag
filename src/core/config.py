@@ -9,10 +9,11 @@ class Config:
     openai_api_key: str = os.getenv("OPENAI_API_KEY") or "NOT SET"
 
     # Hyper-Parameters
-    chunk_size: int = 30
-    chunk_lines: int = 10
-    lines_overlap: int = 2
+    chunk_size: int = 300
+    chunk_lines: int = 30
+    lines_overlap: int = 6
     top_k: int = 30
     rerank_k: int = 25
     final_k: int = 6
     alpha: float = 0.7
+    embed_batch_size: int = 256
