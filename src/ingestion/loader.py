@@ -1,10 +1,13 @@
-from pathlib import Path
-from core.logger import get_logger
-import shutil
-import git
 import os
+import shutil
+from pathlib import Path
+
+import git
+
+from core.logger import get_logger
 
 MAX_FILE_SIZE_MB = 1.5  # prevent huge files
+
 
 def repo_loader(repo_url: str) -> list[dict[str, str]]:
     logger = get_logger(__name__)
@@ -21,10 +24,12 @@ def repo_loader(repo_url: str) -> list[dict[str, str]]:
     logger.info(f"🛠️ {repo_url} cloned to {destination_folder}")
     return read_files(path)
 
+
 def get_username_repo(repo_url: str) -> str:
     clean_url = repo_url.replace(".git", "").split("/")
     username, repo = clean_url[-2], clean_url[-1]
     return f"repos/{username}/{repo}"
+
 
 def read_files(root_dir: Path) -> list[dict[str, str]]:
     ignore_dirs = {".git", "node_modules", "dist", "build", "__pycache__"}
@@ -52,17 +57,20 @@ def read_files(root_dir: Path) -> list[dict[str, str]]:
                 content = file_path.read_text(encoding="utf-8", errors="ignore")
                 lang = get_language(ext)
 
-                data.append({
-                    "file_path": str(file_path.relative_to(root_dir)),
-                    "content": content,
-                    "language": lang,
-                })
+                data.append(
+                    {
+                        "file_path": str(file_path.relative_to(root_dir)),
+                        "content": content,
+                        "language": lang,
+                    }
+                )
 
             except Exception:
                 # skip bad files instead of crashing pipeline
                 continue
 
     return data
+
 
 def get_language(ext: str) -> str:
     types_map = {

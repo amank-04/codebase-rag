@@ -4,10 +4,11 @@ from logging.handlers import RotatingFileHandler
 
 LOG_DIR = "logs"
 LOG_FILE = "app.log"
-MAX_BYTES = 10 * 1024 * 1024   # 10 MB per file
-BACKUP_COUNT = 5               # Keep last 5 files
+MAX_BYTES = 10 * 1024 * 1024  # 10 MB per file
+BACKUP_COUNT = 5  # Keep last 5 files
 
 os.makedirs(LOG_DIR, exist_ok=True)
+
 
 def get_logger(name: str = "rag_app") -> logging.Logger:
     logger = logging.getLogger(name)
@@ -25,9 +26,7 @@ def get_logger(name: str = "rag_app") -> logging.Logger:
 
     # File handler with rotation
     file_handler = RotatingFileHandler(
-        log_path,
-        maxBytes=MAX_BYTES,
-        backupCount=BACKUP_COUNT
+        log_path, maxBytes=MAX_BYTES, backupCount=BACKUP_COUNT
     )
 
     file_handler.setFormatter(formatter)

@@ -1,10 +1,11 @@
 from core.config import Config
 from core.logger import get_logger
+from ingestion.embedder import encoder
 from ingestion.loader import repo_loader
 from ingestion.parser import code_parser
-from ingestion.embedder import encoder
 
 config = Config()
+
 
 def main():
     logger = get_logger(__name__)
@@ -26,6 +27,7 @@ def main():
     embeds = encoder(all_chunks)
 
     logger.info(f"📐 Embedding shape: {len(embeds)}")
+
 
 if __name__ == "__main__":
     main()
