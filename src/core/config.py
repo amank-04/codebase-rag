@@ -6,6 +6,7 @@ from dataclasses import dataclass
 class Config:
     # External API Keys
     qdrant_url: str = os.getenv("QDRANT_URL") or "NOT SET"
+    qdrant_api_key: str = os.getenv("QDRANT_API_KEY") or "Not Set"
     openai_api_key: str = os.getenv("OPENAI_API_KEY") or "NOT SET"
 
     # Hyper-Parameters

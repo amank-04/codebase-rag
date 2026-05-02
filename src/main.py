@@ -1,6 +1,7 @@
 from core.config import Config
 from core.logger import get_logger
 from ingestion.embedder import encoder
+from ingestion.indexer import add_points_to_db
 from ingestion.loader import repo_loader
 from ingestion.parser import code_parser
 
@@ -13,21 +14,26 @@ def main():
 
     files = repo_loader(repo_url)
 
-    all_chunks: list[str] = []
     logger.info(f"⚙️ Parsing {len(files)} files")
+
+    points = []
     for f in files:
         content = f.get("content") or ""
         lang = f.get("language") or ""
         file_path = f.get("file_path") or ""
 
         parsed = code_parser(content, lang, file_path)
-        all_chunks.extend(parsed)
-        break
+        for chunk in parsed:
+            embed = encoder(chunk)
+            points.append(
+                (embed, {"chunk": chunk, "file_path": file_path, "lang": lang})
+            )
 
-    logger.info(f"🧩 Total chunks: {len(all_chunks)}")
-    embeds = [encoder(c) for c in all_chunks]
-    logger.info(f"📐 Embedding shape: {len(embeds)}")
-    logger.info(f"1st chunk: {len(embeds[0])}")
+    logger.info(f"🧩 Total Points: {len(points)}")
+
+    logger.info("Saving to DB")
+    add_points_to_db(points)
+    logger.info("Data saved to DB")
 
 
 if __name__ == "__main__":
