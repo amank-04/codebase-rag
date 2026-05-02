@@ -1,60 +1,80 @@
-from llama_index.core.node_parser.text.code import CodeSplitter
 from tree_sitter_languages import get_parser
 
-from core.config import Config
 from core.logger import get_logger
+from utils.langs import FUNCTION_TYPES, normalize_lang
 
 logger = get_logger(__name__)
 
 
-def code_parser(code: str, lang: str) -> list[str]:
-    # 1. AST parsing (best quality)
-    chunks = ast_parse(code, lang)
+def code_parser(code: str, lang: str, file_path: str = "") -> list[str]:
+    lang_norm = normalize_lang(lang)
+
+    logger.info(f"🔍 Parsing file={file_path} lang={lang_norm} size={len(code)} chars")
+
+    # AST parsing
+    chunks = ast_parse(code, lang_norm, file_path)
     if chunks:
+        logger.info(f"✅ AST success file={file_path} chunks={len(chunks)}")
         return chunks
 
-    # 2. CodeSplitter (good fallback)
-    chunks = code_splitter_parse(code, lang)
-    if chunks:
-        return chunks
+    # fallback
+    logger.warning(f"⚠️ AST failed → fallback used file={file_path} lang={lang_norm}")
 
-    # 3. Final fallback (guaranteed)
-    return fallback_split(code)
+    chunks = fallback_split(code)
 
-
-def ast_parse(code: str, lang: str):
-    chunks: list[str] = []
-
-    try:
-        parser = get_parser(lang)
-        tree = parser.parse(bytes(code, "utf-8"))
-        root = tree.root_node
-
-        for node in root.children:
-            if node.type in ["function_definition", "class_definition"]:
-                chunk = code[node.start_byte : node.end_byte]
-                chunks.append(chunk)
-    except Exception as e:
-        logger.error(e)
+    logger.info(f"🧩 Fallback chunks file={file_path} chunks={len(chunks)}")
 
     return chunks
 
 
-def code_splitter_parse(code: str, lang: str) -> list[str]:
+def ast_parse(code: str, lang: str, file_path: str):
+    chunks: list[str] = []
+
     try:
-        splitter = CodeSplitter(
-            language=lang,
-            count_mode="token",
-            max_tokens=Config.chunk_size,
-            chunk_lines=Config.chunk_lines,
-            chunk_lines_overlap=Config.lines_overlap,
+        parser = get_parser(lang)
+    except Exception as e:
+        logger.warning(
+            f"⚠️ Parser init failed file={file_path} lang={lang} error={str(e)}"
+        )
+        return []
+
+    try:
+        tree = parser.parse(code.encode())
+        root = tree.root_node
+
+        types = FUNCTION_TYPES.get(lang, [])
+
+        if not types:
+            logger.warning(
+                f"⚠️ No AST node types configured file={file_path} lang={lang}"
+            )
+            return []
+
+        nodes_checked = 0
+
+        stack = [root]
+
+        while stack:
+            node = stack.pop()
+
+            if node.type in types:
+                chunk = code[node.start_byte : node.end_byte]
+                # skip the tiny chunks
+                if len(chunk.split()) > 20:
+                    chunks.append(chunk)
+
+            stack.extend(node.children)
+
+        logger.debug(
+            f"AST stats file={file_path} nodes_checked={nodes_checked} chunks={len(chunks)}"
         )
 
-        return splitter.split_text(code)
-
     except Exception as e:
-        logger.error(e)
-        return []
+        logger.error(
+            f"❌ AST parsing failed file={file_path} lang={lang} error={str(e)}"
+        )
+
+    return chunks
 
 
 def fallback_split(code: str, chunk_size=400, overlap=50) -> list[str]:

@@ -5,6 +5,7 @@ from pathlib import Path
 import git
 
 from core.logger import get_logger
+from utils.langs import normalize_lang
 
 MAX_FILE_SIZE_MB = 1.5  # prevent huge files
 
@@ -55,7 +56,7 @@ def read_files(root_dir: Path) -> list[dict[str, str]]:
 
             try:
                 content = file_path.read_text(encoding="utf-8", errors="ignore")
-                lang = get_language(ext)
+                lang = normalize_lang(ext)
 
                 data.append(
                     {
@@ -70,16 +71,3 @@ def read_files(root_dir: Path) -> list[dict[str, str]]:
                 continue
 
     return data
-
-
-def get_language(ext: str) -> str:
-    types_map = {
-        "py": "python",
-        "cpp": "cpp",
-        "go": "go",
-        "ts": "typescript",
-        "js": "javascript",
-        "java": "java",
-        "rs": "rust",
-    }
-    return types_map.get(ext, ext)

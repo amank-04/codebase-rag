@@ -17,3 +17,5 @@ class Config:
     final_k: int = 6
     alpha: float = 0.7
     embed_batch_size: int = 256
+
+    embed_dim: int = 384  # BAAI/bge-small-en-v1.5
