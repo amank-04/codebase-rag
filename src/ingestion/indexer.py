@@ -4,6 +4,7 @@ from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 
 from core.config import Config
+from ingestion.embedder import encoder
 
 client = QdrantClient(url=Config.qdrant_url, api_key=Config.qdrant_api_key)
 COLLECTION_NAME = "codebase"
@@ -32,3 +33,16 @@ def add_points_to_db(points, batch_size=64):
                 for embed, data in points[i : i + batch_size]
             ],
         )
+
+
+def retrieve(query: str):
+    query_embed = encoder(query).tolist()
+    print(f"\n\n {query_embed} \n\n")
+    results = client.query_points(
+        collection_name=COLLECTION_NAME,
+        query=query_embed,
+        limit=Config.top_k,
+        with_payload=True,
+    )
+
+    return results
