@@ -11,6 +11,8 @@ MAX_FILE_SIZE_MB = 1.5  # prevent huge files
 
 logger = get_logger(__name__)
 
+SKIP_UPDATE = True
+
 
 def repo_loader(repo_url: str) -> list[dict[str, str]]:
     destination_folder = get_username_repo(repo_url)
@@ -18,10 +20,10 @@ def repo_loader(repo_url: str) -> list[dict[str, str]]:
 
     # clean clone (later replace with pull for incremental)
     if path.exists():
-        logger.info("🗘 Updating the code")
-        shutil.rmtree(path)
-
-    _ = git.Repo.clone_from(repo_url, path)
+        if not SKIP_UPDATE:
+            logger.info("🗘 Updating the code")
+            shutil.rmtree(path)
+            _ = git.Repo.clone_from(repo_url, path)
 
     logger.info(f"🛠️ {repo_url} cloned to {destination_folder}")
     return read_files(path)
