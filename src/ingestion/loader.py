@@ -9,9 +9,10 @@ from utils.langs import normalize_lang
 
 MAX_FILE_SIZE_MB = 1.5  # prevent huge files
 
+logger = get_logger(__name__)
+
 
 def repo_loader(repo_url: str) -> list[dict[str, str]]:
-    logger = get_logger(__name__)
     destination_folder = get_username_repo(repo_url)
     path = Path(destination_folder)
 
@@ -34,7 +35,6 @@ def get_username_repo(repo_url: str) -> str:
 
 def read_files(root_dir: Path) -> list[dict[str, str]]:
     ignore_dirs = {".git", "node_modules", "dist", "build", "__pycache__"}
-    supported_ext = {"py", "js", "ts", "go", "java", "cpp", "sql", "rs"}
 
     data: list[dict[str, str]] = []
 
@@ -45,13 +45,11 @@ def read_files(root_dir: Path) -> list[dict[str, str]]:
         for filename in filenames:
             ext = filename.split(".")[-1]
 
-            if ext not in supported_ext:
-                continue
-
             file_path = Path(parent) / filename
 
             # skip large files
             if file_path.stat().st_size > MAX_FILE_SIZE_MB * 1024 * 1024:
+                logger.error(f" ▶▶ Skiping the larger file: {file_path.name} ")
                 continue
 
             try:
@@ -68,6 +66,7 @@ def read_files(root_dir: Path) -> list[dict[str, str]]:
 
             except Exception:
                 # skip bad files instead of crashing pipeline
+                logger.error(f"⚠️ Failed to process {file_path.name}")
                 continue
 
     return data

@@ -12,7 +12,7 @@ config = Config()
 
 def main():
     logger = get_logger(__name__)
-    repo_url = "https://github.com/xox402/code-examples.git"
+    repo_url = "https://github.com/amank-04/E-Cart.git"
 
     files = repo_loader(repo_url)
 

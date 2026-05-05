@@ -24,7 +24,7 @@ def get_db_client():
 
 
 def add_points_to_db(points, batch_size=64):
-
+    get_db_client()
     for i in range(0, len(points), batch_size):
         client.upsert(
             collection_name=COLLECTION_NAME,
@@ -36,6 +36,7 @@ def add_points_to_db(points, batch_size=64):
 
 
 def retrieve(query: str):
+    get_db_client()
     query_embed = encoder(query).tolist()
     print(f"\n\n {query_embed} \n\n")
     results = client.query_points(
