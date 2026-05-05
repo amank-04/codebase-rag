@@ -5,7 +5,7 @@ from dataclasses import dataclass
 @dataclass
 class Config:
     # External API Keys
-    qdrant_url: str = os.getenv("QDRANT_URL") or "NOT SET"
+    qdrant_url: str = os.getenv("QDRANT_URL") or "http://localhost:6333"
     qdrant_api_key: str = os.getenv("QDRANT_API_KEY") or "Not Set"
     openai_api_key: str = os.getenv("OPENAI_API_KEY") or "NOT SET"
 

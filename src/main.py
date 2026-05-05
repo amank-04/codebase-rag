@@ -1,15 +1,17 @@
+from pprint import pprint
+
 from core.config import Config
 from core.logger import get_logger
-from ingestion.embedder import encode_chunks
+from ingestion.embedder import encode_chunks, encode_query
 from ingestion.indexer import add_points_to_db
 from ingestion.loader import repo_loader
 from ingestion.parser import code_parser
 
 config = Config()
+logger = get_logger(__name__)
 
 
-def main():
-    logger = get_logger(__name__)
+def store_data():
     repo_url = "https://github.com/amank-04/E-Cart.git"
 
     files = repo_loader(repo_url)
@@ -51,11 +53,14 @@ def main():
     logger.info("Data saved to DB")
 
 
+def main():
+    query = "how user service works"
+    query_embed = encode_query(query).tolist()
+    print(f"\n\n {query_embed} \n\n")
+
+    # results = retrieve(query_embed)
+    # pprint(results.model_dump_json())
+
+
 if __name__ == "__main__":
     main()
-    # query = "how user service works"
-    # query_embed = encoder(query).tolist()
-    # print(f"\n\n {query_embed} \n\n")
-
-    # results = retrieve(query)
-    # pprint(results.model_dump_json())

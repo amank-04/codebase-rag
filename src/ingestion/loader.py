@@ -24,6 +24,8 @@ def repo_loader(repo_url: str) -> list[dict[str, str]]:
             logger.info("🗘 Updating the code")
             shutil.rmtree(path)
             _ = git.Repo.clone_from(repo_url, path)
+        else:
+            logger.info(f"▶▶ Project already exist skiping the Cloning for {repo_url}")
 
     logger.info(f"🛠️ {repo_url} cloned to {destination_folder}")
     return read_files(path)
