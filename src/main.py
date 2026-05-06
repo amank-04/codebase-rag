@@ -1,11 +1,10 @@
-from pprint import pprint
-
 from core.config import Config
 from core.logger import get_logger
-from ingestion.embedder import encode_chunks, encode_query
-from ingestion.indexer import add_points_to_db
+from ingestion.embedder import encode_chunks
+from ingestion.indexer import add_points_to_db, retrieve
 from ingestion.loader import repo_loader
 from ingestion.parser import code_parser
+from utils.save_data import save_output
 
 config = Config()
 logger = get_logger(__name__)
@@ -54,12 +53,10 @@ def store_data():
 
 
 def main():
-    query = "how user service works"
-    query_embed = encode_query(query).tolist()
-    print(f"\n\n {query_embed} \n\n")
+    query = "how user service"
 
-    # results = retrieve(query_embed)
-    # pprint(results.model_dump_json())
+    results = retrieve(query, use_reranker=True)
+    save_output(results)
 
 
 if __name__ == "__main__":

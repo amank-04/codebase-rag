@@ -19,10 +19,6 @@ def generate_chunk_id(file_path: str, name: str | None, type: str | None) -> str
     return hashlib.md5(f"{file_path}::{name}::{type}".encode()).hexdigest()
 
 
-def is_meaningful_block(code: str):
-    return code.count("\n") + 1 >= 5 and len(code) > 80
-
-
 def code_parser(code: str, lang: str, file_path: str = "") -> list[dict]:
     lang = normalize_lang(lang)
     logger.info(f"🔍 Parsing file={file_path} lang={lang} size={len(code)} chars")
@@ -69,24 +65,23 @@ def ast_parse(code: str, lang: str, file_path: str) -> list[dict]:
 
             if node.type in target_types:
                 chunk = code[node.start_byte : node.end_byte]
-                if is_meaningful_block(chunk):
-                    name = get_node_name(node, code)
-                    block_type = BLOCK_TYPE_MAP.get(node.type, "unknown")
+                name = get_node_name(node, code)
+                block_type = BLOCK_TYPE_MAP.get(node.type, "unknown")
 
-                    chunks.append(
-                        {
-                            "id": generate_chunk_id(file_path, name, block_type),
-                            "type": block_type,
-                            "name": name,
-                            "code": chunk,
-                            "file_path": file_path,
-                            "language": lang,
-                            "parent": parent,
-                        }
-                    )
+                chunks.append(
+                    {
+                        "id": generate_chunk_id(file_path, name, block_type),
+                        "type": block_type,
+                        "name": name,
+                        "code": chunk,
+                        "file_path": file_path,
+                        "language": lang,
+                        "parent": parent,
+                    }
+                )
 
-                    if block_type == "class" and name:
-                        parent = name  # update for children
+                if block_type == "class" and name:
+                    parent = name  # update for children
 
             # propagate hierarchy
             node_name = get_node_name(node, code) if node.type in top_level else None
