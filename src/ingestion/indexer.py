@@ -10,6 +10,7 @@ from ingestion.reranker import get_scores
 
 client = QdrantClient(url=Config.qdrant_url, api_key=Config.qdrant_api_key)
 COLLECTION_NAME = "codebase"
+sparse_model = "Qdrant/bm42-all-minilm-l6-v2-attentions"
 
 logger = get_logger(__name__)
 

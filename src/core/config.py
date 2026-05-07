@@ -6,11 +6,13 @@ from dataclasses import dataclass
 class Config:
     # External API Keys
     qdrant_url = os.getenv("QDRANT_URL") or "http://localhost:6333"
-    qdrant_api_key = os.getenv("QDRANT_API_KEY") or "Not Set"
-    openai_api_key = os.getenv("OPENAI_API_KEY") or "NOT SET"
+    qdrant_api_key = os.getenv("QDRANT_API_KEY") or ""
+    openai_api_key = os.getenv("OPENAI_API_KEY") or ""
+
+    # internal
+    device = "cpu"
 
     # Hyper-Parameters
-    device = "cpu"
     chunk_size = 300
     chunk_lines = 30
     lines_overlap = 6

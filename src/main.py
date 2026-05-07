@@ -3,7 +3,8 @@ from core.logger import get_logger
 from ingestion.embedder import encode_chunks
 from ingestion.indexer import add_points_to_db, retrieve
 from ingestion.loader import repo_loader
-from ingestion.parser import code_parser
+from ingestion.parser import ast_parse, code_parser
+from test_code import typescript_test_code
 from utils.save_data import save_output
 
 config = Config()
@@ -52,6 +53,13 @@ def store_data():
     logger.info("Data saved to DB")
 
 
+def print_tree(node, code, indent=0):
+    print("  " * indent, node.type, f"[{node.start_point} -> {node.end_point}]")
+
+    for child in node.children:
+        print_tree(child, code, indent + 1)
+
+
 def main():
     query = "how user service"
 
@@ -60,4 +68,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    tree = ast_parse(typescript_test_code, "typescript", "ts-test-file")
+    print_tree(tree.root_node, typescript_test_code)
+    # main()

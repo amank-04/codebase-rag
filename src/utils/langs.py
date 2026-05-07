@@ -51,15 +51,20 @@ RAG_BLOCKS: dict[str, dict[str, list[str]]] = {
             "class_declaration",
             "interface_declaration",
             "type_alias_declaration",
+            "enum_declaration",
+            "lexical_declaration",
+            "export_statement",
         ],
         "methods": [
             "method_definition",
         ],
         "support": [
             "import_statement",
+            "decorator",
         ],
         "expressions": [
             "arrow_function",
+            "variable_declarator",
         ],
     },
     "go": {
