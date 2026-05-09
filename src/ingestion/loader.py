@@ -12,17 +12,23 @@ SKIP_UPDATE = True      # Set to False to enable the pull logic
 
 logger = get_logger(__name__)
 
-# Universal ignores for non-text/binary files that Git might still track
 UNIVERSAL_IGNORE_EXTS = {
-    ".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg", ".webp", 
-    ".pdf", ".zip", ".tar", ".gz", ".rar", 
-    ".mp4", ".webm", ".mp3", ".wav",
-    ".ttf", ".otf", ".woff", ".woff2", ".eot",
-    ".pyc", ".pyd", ".so", ".dll", ".exe", ".bin"
+    ".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg", ".webp", # images
+    ".pdf", ".zip", ".tar", ".gz", ".rar",                    # files
+    ".mp4", ".webm", ".mp3", ".wav",                          # videos
+    ".ttf", ".otf", ".woff", ".woff2", ".eot",                # other formats
+    ".pyc", ".pyd", ".so", ".dll", ".exe", ".bin"             # binaries
 }
 
-# Explicitly block these directory names anywhere in the file path
-EXCLUDED_DIRS = {"dist", "build", "node_modules", "__pycache__", ".next", "out"}
+EXCLUDED_DIRS = {
+        "dist", "build", "node_modules", "__pycache__", 
+        ".next", "out", "generated", "coverage"
+    }
+    
+EXCLUDED_FILES = {
+    "package-lock.json", "yarn.lock", "pnpm-lock.yaml", 
+    ".editorconfig", ".prettierrc", ".gitignore", ".gitkeep"
+}
 
 def repo_loader(repo_url: str) -> list[dict[str, str]]:
     destination_folder = get_username_repo(repo_url)
@@ -43,7 +49,6 @@ def repo_loader(repo_url: str) -> list[dict[str, str]]:
                 logger.info("✅ Repository is up to date.")
                 
             except (InvalidGitRepositoryError, GitCommandError) as e:
-                # If the folder exists but isn't a valid git repo, or if pull fails due to conflicts
                 logger.warning(f"⚠️ Git error on existing folder. Wiping and re-cloning... ({e})")
                 shutil.rmtree(path, ignore_errors=True)
                 git.Repo.clone_from(repo_url, path)
@@ -97,6 +102,9 @@ def read_files(root_dir: Path) -> list[dict[str, str]]:
         file_path = root_dir / file_str
 
         if set(file_path.parts) & EXCLUDED_DIRS:
+            continue
+
+        if file_path.name in EXCLUDED_FILES:
             continue
 
         # file was tracked but deleted locally before commit
