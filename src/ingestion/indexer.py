@@ -3,10 +3,10 @@ from uuid import uuid4
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 
-from core.config import Config
-from core.logger import get_logger
-from ingestion.embedder import encode_query
-from ingestion.reranker import get_scores
+from src.core.config import Config
+from src.core.logger import get_logger
+from src.ingestion.embedder import encode_query
+from src.ingestion.reranker import get_scores
 
 client = QdrantClient(url=Config.qdrant_url, api_key=Config.qdrant_api_key)
 COLLECTION_NAME = "codebase"

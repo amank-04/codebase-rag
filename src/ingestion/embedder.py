@@ -1,6 +1,6 @@
 from FlagEmbedding import FlagModel
 
-from core.config import Config
+from src.core.config import Config
 
 _model = FlagModel(
     "BAAI/bge-small-en-v1.5",

@@ -1,12 +1,11 @@
-from FlagEmbedding import FlagAutoReranker
+from FlagEmbedding import FlagReranker
 
-from core.logger import get_logger
+from src.core.logger import get_logger
 
 logger = get_logger(__name__)
 
-reranker = FlagAutoReranker.from_finetuned(
-    "BAAI/bge-reranker-base",
-    use_fp16=True,
+reranker = FlagReranker(
+    "BAAI/bge-reranker-base", use_fp16=True, batch_size=16, max_length=512
 )
 
 

@@ -1,11 +1,9 @@
-from core.config import Config
-from core.logger import get_logger
-from ingestion.embedder import encode_chunks
-from ingestion.indexer import add_points_to_db, retrieve
-from ingestion.loader import repo_loader
-from ingestion.parser import ast_parse, code_parser
-from test_code import typescript_test_code
-from utils.save_data import save_output
+from src.core.config import Config
+from src.core.logger import get_logger
+from src.ingestion.embedder import encode_chunks
+from src.ingestion.indexer import add_points_to_db, retrieve
+from src.ingestion.loader import repo_loader
+from src.utils.save_data import save_output
 
 config = Config()
 logger = get_logger(__name__)
@@ -24,7 +22,7 @@ def store_data():
         lang = f.get("language") or ""
         file_path = f.get("file_path") or ""
 
-        parsed = code_parser(content, lang, file_path)
+        parsed = []
         if not parsed:
             continue
 
@@ -68,6 +66,4 @@ def main():
 
 
 if __name__ == "__main__":
-    tree = ast_parse(typescript_test_code, "typescript", "ts-test-file")
-    print_tree(tree.root_node, typescript_test_code)
     # main()

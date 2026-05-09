@@ -4,8 +4,8 @@ from pathlib import Path
 
 import git
 
-from core.logger import get_logger
-from utils.langs import normalize_lang
+from src.core.logger import get_logger
+from src.utils.langs import normalize_lang
 
 MAX_FILE_SIZE_MB = 1.5  # prevent huge files
 
