@@ -2,33 +2,68 @@ import shutil
 from pathlib import Path
 
 import git
-from git.exc import InvalidGitRepositoryError, GitCommandError
+from git.exc import GitCommandError, InvalidGitRepositoryError
 
 from src.core.logger import get_logger
 from src.utils.langs import normalize_lang
 
 MAX_FILE_SIZE_MB = 1.5  # prevent huge files
-SKIP_UPDATE = True      # Set to False to enable the pull logic
+SKIP_UPDATE = True  # Set to False to enable the pull logic
 
 logger = get_logger(__name__)
 
 UNIVERSAL_IGNORE_EXTS = {
-    ".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg", ".webp", # images
-    ".pdf", ".zip", ".tar", ".gz", ".rar",                    # files
-    ".mp4", ".webm", ".mp3", ".wav",                          # videos
-    ".ttf", ".otf", ".woff", ".woff2", ".eot",                # other formats
-    ".pyc", ".pyd", ".so", ".dll", ".exe", ".bin"             # binaries
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".ico",
+    ".svg",
+    ".webp",  # images
+    ".pdf",
+    ".zip",
+    ".tar",
+    ".gz",
+    ".rar",  # files
+    ".mp4",
+    ".webm",
+    ".mp3",
+    ".wav",  # videos
+    ".ttf",
+    ".otf",
+    ".woff",
+    ".woff2",
+    ".eot",  # other formats
+    ".pyc",
+    ".pyd",
+    ".so",
+    ".dll",
+    ".exe",
+    ".bin",  # binaries
 }
 
 EXCLUDED_DIRS = {
-        "dist", "build", "node_modules", "__pycache__", 
-        ".next", "out", "generated", "coverage"
-    }
-    
-EXCLUDED_FILES = {
-    "package-lock.json", "yarn.lock", "pnpm-lock.yaml", 
-    ".editorconfig", ".prettierrc", ".gitignore", ".gitkeep"
+    "dist",
+    "build",
+    "node_modules",
+    "__pycache__",
+    ".next",
+    "out",
+    "generated",
+    "coverage",
 }
+
+EXCLUDED_FILES = {
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lock",
+    ".editorconfig",
+    ".prettierrc",
+    ".gitignore",
+    ".gitkeep",
+}
+
 
 def repo_loader(repo_url: str) -> list[dict[str, str]]:
     destination_folder = get_username_repo(repo_url)
@@ -42,14 +77,16 @@ def repo_loader(repo_url: str) -> list[dict[str, str]]:
             try:
                 repo = git.Repo(path)
                 origin = repo.remotes.origin
-                
+
                 # Fetch and pull latest changes
                 origin.fetch()
                 origin.pull()
                 logger.info("✅ Repository is up to date.")
-                
+
             except (InvalidGitRepositoryError, GitCommandError) as e:
-                logger.warning(f"⚠️ Git error on existing folder. Wiping and re-cloning... ({e})")
+                logger.warning(
+                    f"⚠️ Git error on existing folder. Wiping and re-cloning... ({e})"
+                )
                 shutil.rmtree(path, ignore_errors=True)
                 git.Repo.clone_from(repo_url, path)
     else:
@@ -80,7 +117,7 @@ def get_username_repo(repo_url: str) -> str:
     if len(parts) >= 2:
         username, repo = parts[-2], parts[-1]
         return f"repos/{username}/{repo}"
-    
+
     # Fallback
     return "repos/unknown_user/unknown_repo"
 
@@ -125,9 +162,9 @@ def read_files(root_dir: Path) -> list[dict[str, str]]:
         try:
             # unknown encodings
             content = file_path.read_text(encoding="utf-8", errors="ignore")
-            
+
             # check if it's a binary file
-            if '\x00' in content:
+            if "\x00" in content:
                 logger.warning(f"⏩ Skipping apparent binary file: {file_str}")
                 continue
 

@@ -1,74 +1,68 @@
 import uuid
 from typing import Any, Dict, List, Tuple
 
-from qdrant_client import QdrantClient
-from qdrant_client.models import (
-    Distance,
-    FieldCondition,
-    Filter,
-    MatchValue,
-    PayloadSchemaType,
-    PointStruct,
-    VectorParams,
-)
+from qdrant_client import QdrantClient, models
 
 from src.core.config import Config
 from src.core.logger import get_logger
-from src.ingestion.embedder import encode_query
-from src.ingestion.reranker import get_scores
-
-TEXT_EMBED_MODEL = "nomic-ai/nomic-embed-text-v1.5"
-CODE_EMBED_MODEL = "nomic-ai/nomic-embed-text-v1.5"
+from src.ingestion.embedder import encode_hybrid_query
 
 COLLECTION_NAME = "codebase"
 
 logger = get_logger(__name__)
 
+# Reusing the client connection is critical for performance
 client = QdrantClient(url=Config.qdrant_url, api_key=Config.qdrant_api_key)
 
 
 def init_db() -> None:
     """
-    Initializes the Qdrant collection with Named Vectors.
-    Call this ONCE at application startup, not on every DB operation.
+    Initializes the Qdrant collection with both Dense (Text) and Sparse (BM42) Vectors.
+    Call this ONCE at application startup.
     """
     if not client.collection_exists(COLLECTION_NAME):
-        logger.info(f"🚀 Creating multi-vector collection: {COLLECTION_NAME}")
+        logger.info(f"🚀 Creating hybrid multi-vector collection: {COLLECTION_NAME}")
         client.create_collection(
             collection_name=COLLECTION_NAME,
+            # Dense Vector Configuration (Nomic)
             vectors_config={
-                "text_vector": VectorParams(
-                    size=Config.embed_dim, distance=Distance.COSINE
-                ),
-                "code_vector": VectorParams(
-                    size=Config.embed_dim, distance=Distance.COSINE
+                "text_vector": models.VectorParams(
+                    size=Config.embed_dim, distance=models.Distance.COSINE
                 ),
             },
+            # Sparse Vector Configuration (BM42)
+            sparse_vectors_config={"sparse_vector": models.SparseVectorParams()},
         )
         # Create a payload index on repo_name for lightning-fast multi-tenant filtering
         client.create_payload_index(
             collection_name=COLLECTION_NAME,
             field_name="repo_name",
-            field_schema=PayloadSchemaType.KEYWORD,
+            field_schema=models.PayloadSchemaType.KEYWORD,
         )
 
 
 def add_points_to_db(
-    points: List[Tuple[List[float], List[float], Dict[str, Any]]], batch_size: int = 100
+    points: List[Tuple[List[float], Dict[str, List[float]], Dict[str, Any]]],
+    batch_size: int = 64,
 ) -> None:
     """
-    Upserts chunks using Qdrant's Named Vectors architecture.
+    Upserts chunks using Qdrant's Hybrid Vectors architecture.
 
-    :param points: A list of tuples containing (text_embedding, code_embedding, payload_dict)
+    :param points: A list of tuples containing (dense_embedding, sparse_embedding_dict, payload_dict)
     """
-    # Use upload_collection for massive performance gains over standard upsert loops
     records = [
-        PointStruct(
+        models.PointStruct(
             id=uuid.uuid4().hex,  # .hex is standard and safer for JSON serialization
-            vector={"text_vector": text_embed, "code_vector": code_embed},
+            vector={
+                "text_vector": dense_embed,
+                "sparse_vector": models.SparseVector(
+                    indices=[int(idx) for idx in sparse_embed["indices"]],
+                    values=sparse_embed["values"],
+                ),
+            },
             payload=data,
         )
-        for text_embed, code_embed, data in points
+        for dense_embed, sparse_embed, data in points
     ]
 
     logger.info(f"💾 Upserting {len(records)} points to Qdrant...")
@@ -77,74 +71,48 @@ def add_points_to_db(
     )
 
 
-def retrieve(
-    query: str,
-    repo_name: str,
-    target_vector: str = "text_vector",
-    use_reranker: bool = False,
-) -> List[Any]:
+def retrieve_hybrid(query: str, repo_name: str, limit: int = 5):
     """
-    Retrieves chunks using a multi-tenant filter.
-
-    :param query: The natural language search query
-    :param repo_name: The specific repository to search inside (Multi-tenancy)
-    :param target_vector: Which named vector to search against ('text_vector' or 'code_vector')
+    Executes a blazing fast Native Hybrid Search in Qdrant.
+    Fuses exact keyword matches (Sparse) with semantic intent (Dense).
     """
-    query_embed = encode_query(query).tolist()
+    # 1. Encode the user query into Dense (Nomic) and Sparse (BM42) formats
+    query_vectors = encode_hybrid_query(query)
 
-    # Isolate search to the specific repository using a Payload Filter
-    repo_filter = Filter(
-        must=[FieldCondition(key="repo_name", match=MatchValue(value=repo_name))]
+    # 2. Multi-tenant isolation filter
+    repo_filter = models.Filter(
+        must=[
+            models.FieldCondition(
+                key="repo_name", match=models.MatchValue(value=repo_name)
+            )
+        ]
     )
 
+    # 3. Use Prefetch to tell Qdrant to search BOTH vectors and fuse the scores
     results = client.query_points(
         collection_name=COLLECTION_NAME,
-        query_vector=(target_vector, query_embed),  # Specify which vector to search
-        query_filter=repo_filter,  # Apply multi-tenant isolation
-        limit=Config.retrieval_k,
+        prefetch=[
+            # Dense Semantic Search
+            models.Prefetch(
+                query=query_vectors["dense"],
+                using="text_vector",
+                filter=repo_filter,
+                limit=limit * 2,  # Fetch extra to give the fusion algorithm options
+            ),
+            # Sparse Keyword Search
+            models.Prefetch(
+                query=models.SparseVector(
+                    indices=query_vectors["sparse"]["indices"],
+                    values=query_vectors["sparse"]["values"],
+                ),
+                using="sparse_vector",
+                filter=repo_filter,
+                limit=limit * 2,
+            ),
+        ],
+        query=models.FusionQuery(fusion=models.Fusion.RRF),  # The magic fusion engine!
+        limit=limit,
         with_payload=True,
-        score_threshold=0.35,
     )
-
-    if not use_reranker or not results:
-        return results.points
-
-    # --- Reranker Logic ---
-    rerank_docs = [
-        build_rerank_doc(point.payload) for point in results.points if point.payload
-    ]
-
-    rerank_scores = get_scores(query, rerank_docs)
-
-    if rerank_scores and len(rerank_scores) == len(results.points):
-        # Bind points to scores, sort, and slice
-        sorted_results = sorted(
-            zip(results.points, rerank_scores), key=lambda x: x, reverse=True
-        )
-
-        top_results = [
-            (
-                build_rerank_doc(res[0].payload) if res[0].payload else "NO CODE",
-                res,
-            )
-            for res in sorted_results[: Config.final_k]
-        ]
-        return top_results
-    else:
-        logger.error(
-            f"🚧 Mismatch len: results={len(results.points)} and rerank score={len(rerank_scores or [])}"
-        )
 
     return results.points
-
-
-def build_rerank_doc(payload: Dict[str, Any]) -> str:
-    # Use dict.get with fallbacks cleanly.
-    return (
-        f"FILE: {payload.get('file_path', '')}\n\n"
-        f"LANGUAGE: {payload.get('language', '')}\n\n"
-        f"TYPE: {payload.get('type', '')}\n\n"
-        f"NAME: {payload.get('name', '')}\n\n"
-        f"PARENT: {payload.get('parent', '')}\n\n"
-        f"CODE:\n{payload.get('code', '')}\n"
-    )

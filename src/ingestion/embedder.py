@@ -57,6 +57,16 @@ def build_embedding_text(chunk: dict) -> str:
     if chunk.get("parent"):
         parts.append(f"class: {chunk['parent']}")
 
+    # --- NEW: INJECT RICH METADATA FOR NOMIC TO READ ---
+    metadata = chunk.get("metadata", {})
+
+    if metadata.get("docstring"):
+        parts.append(f"docstring: {metadata['docstring']}")
+
+    if metadata.get("signature"):
+        parts.append(f"signature: {metadata['signature']}")
+    # ---------------------------------------------------
+
     parts.append("code:")
     parts.append(chunk.get("code", ""))
 
@@ -75,19 +85,16 @@ def encode_dual_vectors(chunks: list[dict]) -> list[dict]:
     Returns a list of dicts containing the dense array and sparse indices/values.
     """
     texts = [build_embedding_text(c) for c in chunks]
-    prefixed_texts = [f"search_document: {t}" for t in texts]
 
-    # 1. Generate Dense Vectors (Nomic)
-    dense_embeddings = _dense_model.encode(
-        prefixed_texts, batch_size=Config.embed_batch_size, normalize_embeddings=True
-    )
+    # Generate Dense Vectors (Nomic)
+    dense_embeddings = _encode_and_truncate(texts, prefix="search_document: ")
 
-    # 2. Generate Sparse Vectors (BM42)
+    # Generate Sparse Vectors (BM42)
     sparse_embeddings = list(
         _sparse_model.embed(texts, batch_size=Config.embed_batch_size)
     )
 
-    # 3. Combine them for the Qdrant payload
+    # Combine them for the Qdrant payload
     final_vectors = []
     for dense, sparse in zip(dense_embeddings, sparse_embeddings):
         final_vectors.append(
@@ -106,18 +113,16 @@ def encode_dual_vectors(chunks: list[dict]) -> list[dict]:
 def encode_hybrid_query(query: str) -> dict:
     """Encodes the user's natural language search into both formats."""
     # Dense Query
-    dense_query = _dense_model.encode(
-        [f"search_query: {query}"], normalize_embeddings=True
-    )
+    dense_query = _encode_and_truncate([query], prefix="search_query: ")
 
-    # Sparse Query
+    # Sparse Query (BM42)
     sparse_query = list(_sparse_model.query_embed([query]))
 
     return {
-        "dense": dense_query.tolist(),
+        "dense": dense_query[0].tolist(),
         "sparse": {
             "indices": sparse_query[0].indices.tolist(),
-            "values": sparse_query[1].values.tolist(),
+            "values": sparse_query[0].values.tolist(),
         },
     }
 

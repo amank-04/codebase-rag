@@ -9,16 +9,13 @@ class Config:
     qdrant_api_key = os.getenv("QDRANT_API_KEY") or ""
     openai_api_key = os.getenv("OPENAI_API_KEY") or ""
 
-    # internal
+    # Internal
     device = "cpu"
 
-    # Hyper-Parameters
-    chunk_size = 300
-    chunk_lines = 30
-    lines_overlap = 6
-    retrieval_k = 75
-    final_k = 7
-    alpha = 0.7
-    embed_batch_size = 256
+    # Hyper-Parameters for Hybrid Search
+    prefetch_limit = 40  # Replaces retrieval_k
+    final_k = 7  # The final number of fused chunks to return to the LLM
 
-    embed_dim = 384  # BAAI/bge-small-en-v1.5
+    # Embedding Parameters
+    embed_batch_size = 32  # Lowered for CPU safety
+    embed_dim = 256  # nomic-ai/nomic-embed-text-v1.5 (Matryoshka Truncated)
