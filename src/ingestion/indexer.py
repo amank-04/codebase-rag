@@ -71,15 +71,15 @@ def add_points_to_db(
     )
 
 
-def retrieve_hybrid(query: str, repo_name: str, limit: int = 5):
+def retrieve_hybrid(
+    query: str, repo_name: str, limit: int = 5
+) -> list[models.ScoredPoint]:
     """
     Executes a blazing fast Native Hybrid Search in Qdrant.
-    Fuses exact keyword matches (Sparse) with semantic intent (Dense).
+    Includes Component Hydration to fetch missing sibling logic files.
     """
-    # 1. Encode the user query into Dense (Nomic) and Sparse (BM42) formats
     query_vectors = encode_hybrid_query(query)
 
-    # 2. Multi-tenant isolation filter
     repo_filter = models.Filter(
         must=[
             models.FieldCondition(
@@ -88,18 +88,16 @@ def retrieve_hybrid(query: str, repo_name: str, limit: int = 5):
         ]
     )
 
-    # 3. Use Prefetch to tell Qdrant to search BOTH vectors and fuse the scores
+    # 1. Base Hybrid Search
     results = client.query_points(
         collection_name=COLLECTION_NAME,
         prefetch=[
-            # Dense Semantic Search
             models.Prefetch(
                 query=query_vectors["dense"],
                 using="text_vector",
                 filter=repo_filter,
-                limit=limit * 2,  # Fetch extra to give the fusion algorithm options
+                limit=limit * 2,
             ),
-            # Sparse Keyword Search
             models.Prefetch(
                 query=models.SparseVector(
                     indices=query_vectors["sparse"]["indices"],
@@ -110,9 +108,58 @@ def retrieve_hybrid(query: str, repo_name: str, limit: int = 5):
                 limit=limit * 2,
             ),
         ],
-        query=models.FusionQuery(fusion=models.Fusion.RRF),  # The magic fusion engine!
+        query=models.FusionQuery(fusion=models.Fusion.RRF),
         limit=limit,
         with_payload=True,
-    )
+    ).points
 
-    return results.points
+    # 2. Component Hydration Strategy
+    hydrated_results: list[models.ScoredPoint] = []
+    seen_files = set()
+
+    for res in results:
+        payload = res.payload or {}
+        file_path = payload.get("file_path", "")
+
+        hydrated_results.append(res)
+        seen_files.add(file_path)
+
+        # Trigger Hydration if an Angular template is found
+        if file_path.endswith(".component.html"):
+            sibling_ts_path = file_path.replace(".html", ".ts")
+
+            if sibling_ts_path not in seen_files:
+                logger.info(f"💧 Hydrating missing sibling: {sibling_ts_path}")
+
+                sibling_records, _ = client.scroll(
+                    collection_name=COLLECTION_NAME,
+                    scroll_filter=models.Filter(
+                        must=[
+                            models.FieldCondition(
+                                key="repo_name",
+                                match=models.MatchValue(value=repo_name),
+                            ),
+                            models.FieldCondition(
+                                key="file_path",
+                                match=models.MatchValue(value=sibling_ts_path),
+                            ),
+                        ]
+                    ),
+                    limit=5,
+                    with_payload=True,
+                )
+
+                #  type-casting
+                for record in sibling_records:
+                    hydrated_point = models.ScoredPoint(
+                        id=record.id,
+                        version=0,
+                        score=res.score,
+                        payload=record.payload,
+                        vector=None,
+                    )
+                    hydrated_results.append(hydrated_point)
+
+                seen_files.add(sibling_ts_path)
+
+    return hydrated_results

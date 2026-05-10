@@ -1,14 +1,9 @@
-import pickle
-
 from src.core.logger import get_logger
-from src.ingestion.embedder import encode_dual_vectors
-from src.ingestion.indexer import add_points_to_db, init_db, retrieve_hybrid
+from src.ingestion.indexer import retrieve_hybrid
 
 # Ingestion & Database Imports
-from src.ingestion.loader import get_username_repo, repo_loader
-
-# The new Strategy-Pattern Parser
-from src.parsers.parser import GlobalParser
+from src.ingestion.loader import get_username_repo
+from src.utils.postprocess import consolidate_results
 
 logger = get_logger(__name__)
 
@@ -21,32 +16,26 @@ def main():
     query = "How does the admin add a new product to the cart?"
     logger.info(f"🔍 Searching: '{query}'")
 
-    # This calls Qdrant's native prefetch API for Reciprocal Rank Fusion
-    results = retrieve_hybrid(query=query, repo_name=repo_name, limit=3)
+    # Fetch slightly more limits because we are going to filter and merge them down
+    raw_results = retrieve_hybrid(query=query, repo_name=repo_name, limit=15)
+
+    # Apply Score Threshold and File Merging
+    consolidated = consolidate_results(raw_results, score_threshold=0.45)
 
     print("\n" + "=" * 60)
-    print("🏆 TOP SEARCH RESULTS (Reciprocal Rank Fusion)")
+    print("🏆 TOP SEARCH RESULTS (Consolidated & Filtered)")
     print("=" * 60)
 
-    for i, res in enumerate(results, 1):
-        payload = res.payload or {}
-        metadata = payload.get("metadata", {})
-
-        print(f"\n--- Result {i} (Fusion Score: {res.score:.4f}) ---")
-        print(f"File:  {payload.get('file_path')}")
-        print(f"Type:  {payload.get('code_type')} | Name: {payload.get('name')}")
-
-        # Display rich metadata if the TS AST Parser extracted it
-        if metadata.get("docstring"):
-            print(f"Docs:  {metadata.get('docstring')}")
-        if metadata.get("signature"):
-            print(f"Sign:  {metadata.get('signature')}")
-
+    for i, doc in enumerate(consolidated, 1):
+        print(f"\n--- Result {i} (Max Fusion Score: {doc['score']:.4f}) ---")
+        print(f"File: {doc['file_path']}")
+        print(f"Matched Elements: {doc['components_found']}")
         print("-" * 60)
         print("Code Snippet:")
-        # Print just the first 300 chars to avoid terminal flooding
-        code_preview = payload.get("code", "")[:300]
-        suffix = "...\n" if len(payload.get("code", "")) > 300 else "\n"
+
+        # Print the merged code
+        code_preview = doc["code"][:500]
+        suffix = "...\n" if len(doc["code"]) > 500 else "\n"
         print(code_preview + suffix)
 
 
