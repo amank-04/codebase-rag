@@ -13,9 +13,9 @@ class Config:
     device = "cpu"
 
     # Hyper-Parameters for Hybrid Search
-    prefetch_limit = 40  # Replaces retrieval_k
-    final_k = 7  # The final number of fused chunks to return to the LLM
+    prefetch_limit = 40
+    final_k = 7
 
     # Embedding Parameters
-    embed_batch_size = 32  # Lowered for CPU safety
-    embed_dim = 256  # nomic-ai/nomic-embed-text-v1.5 (Matryoshka Truncated)
+    embed_batch_size = 32
+    embed_dim = 256

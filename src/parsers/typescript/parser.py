@@ -68,27 +68,26 @@ class TypeScriptParser(BaseLangParser):
         return list(set(modifiers))
 
     def _get_decorators(self, node: Node, source: bytes) -> List[str]:
-        """Safely extracts decorators without searching the deep subtree."""
+        """Extracts decorators"""
         decorators = []
 
-        # 1. Wrap in list() to ensure we don't mutate tree-sitter's internal list
+        # wrap in list() to ensure not to mutate tree-sitter internal list
         nodes_to_check = list(node.children)
 
-        # 2. Catch decorators wrapped around exported classes
+        # catch decorators wrapped around exported classes
         if node.parent and node.parent.type == "export_statement":
             nodes_to_check = node.parent.children + nodes_to_check
 
-        # 3. Catch ALL stacked decorators that parse as previous siblings
+        # catch all previously stacked decorators
         sibling = node.prev_named_sibling
         while sibling and sibling.type == "decorator":
             nodes_to_check.append(sibling)
             sibling = sibling.prev_named_sibling
 
-        # 4. Extract and clean names
+        # extract and clean names
         for child in nodes_to_check:
             if child.type == "decorator":
                 raw = self.get_text(child, source)
-                # Removes '@' and any configuration objects/parentheses
                 clean_name = raw.split("(")[0].replace("@", "").strip()
                 decorators.append(clean_name)
 
@@ -167,11 +166,11 @@ class TypeScriptParser(BaseLangParser):
         captures = self.run_query("entities", tree)
         def_map = {}
 
-        # Pass 1: Map all definition boundaries
+        # map all definition boundaries
         for capture_name, nodes in captures.items():
             for node in nodes:
                 if capture_name.endswith(".def"):
-                    # Only chunk if it's a top-level entity or class member
+                    # Only chunk top-level entity or class
                     if self._is_standalone_chunk(node):
                         if node not in def_map:
                             def_map[node] = {
@@ -191,7 +190,6 @@ class TypeScriptParser(BaseLangParser):
                         parent_def.type == "variable_declarator"
                         and parent_def.parent in def_map
                     ):
-                        # Only bind if we haven't already bound a name (prevents inner variables from overwriting)
                         if def_map[parent_def.parent]["name_node"] is None:
                             def_map[parent_def.parent]["name_node"] = node
 
@@ -199,7 +197,7 @@ class TypeScriptParser(BaseLangParser):
                         if def_map[parent_def]["name_node"] is None:
                             def_map[parent_def]["name_node"] = node
 
-        # Pass 3: Construct Payloads
+        # construct payloads
         for node, data in def_map.items():
             ent_type = data["type"]
             name_node = data["name_node"]
@@ -211,7 +209,7 @@ class TypeScriptParser(BaseLangParser):
             )
             snippet = self.get_text(node, source)
 
-            # Check if wrapped in an export statement
+            # check if wrapped in an export statement
             is_exported = (
                 node.parent is not None and node.parent.type == "export_statement"
             )
@@ -231,7 +229,7 @@ class TypeScriptParser(BaseLangParser):
             current = node.parent
             while current:
                 if current.type in ("class_declaration", "interface_declaration"):
-                    # Run a quick query to get the name of the parent class
+                    # query the name of the parent class
                     parent_captures = self.run_query("entities", current)
                     for cap_name, cap_nodes in parent_captures.items():
                         if (
@@ -244,7 +242,7 @@ class TypeScriptParser(BaseLangParser):
                     break
                 current = current.parent
 
-            # Now build the symbol path
+            # build the symbol path
             symbol_path = f"{parent_name}.{name}" if parent_name else name
 
             context = EntityContext(

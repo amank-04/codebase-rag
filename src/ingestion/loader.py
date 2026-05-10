@@ -1,4 +1,5 @@
 import shutil
+import uuid
 from pathlib import Path
 
 import git
@@ -7,61 +8,27 @@ from git.exc import GitCommandError, InvalidGitRepositoryError
 from src.core.logger import get_logger
 from src.utils.langs import normalize_lang
 
-MAX_FILE_SIZE_MB = 1.5  # prevent huge files
-SKIP_UPDATE = True  # Set to False to enable the pull logic
+MAX_FILE_SIZE_MB = 1.5
+PULL_UPDATES: bool = False  # enable the pull logic
 
 logger = get_logger(__name__)
 
 UNIVERSAL_IGNORE_EXTS = {
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".gif",
-    ".ico",
-    ".svg",
-    ".webp",  # images
-    ".pdf",
-    ".zip",
-    ".tar",
-    ".gz",
-    ".rar",  # files
-    ".mp4",
-    ".webm",
-    ".mp3",
-    ".wav",  # videos
-    ".ttf",
-    ".otf",
-    ".woff",
-    ".woff2",
-    ".eot",  # other formats
-    ".pyc",
-    ".pyd",
-    ".so",
-    ".dll",
-    ".exe",
-    ".bin",  # binaries
+    ".png",".jpg",".jpeg",".gif",".svg",".webp",  # images
+    ".pdf",".zip",".tar",".gz",".rar",            # files
+    ".mp4",".webm",".mp3",".wav",                 # videos
+    ".ttf",".otf",".woff",".woff2",".eot",        # other formats
+    ".pyc",".pyd",".so",".dll",".exe",".bin",     # binaries
 }
 
 EXCLUDED_DIRS = {
-    "dist",
-    "build",
-    "node_modules",
-    "__pycache__",
-    ".next",
-    "out",
-    "generated",
-    "coverage",
+    "dist","build","node_modules","__pycache__",
+    ".next","out""generated","coverage",
 }
 
 EXCLUDED_FILES = {
-    "package-lock.json",
-    "yarn.lock",
-    "pnpm-lock.yaml",
-    "bun.lock",
-    ".editorconfig",
-    ".prettierrc",
-    ".gitignore",
-    ".gitkeep",
+    "package-lock.json","yarn.lock","pnpm-lock.yaml","bun.lock",
+    ".editorconfig",".prettierrc",".gitignore",".gitkeep",
 }
 
 
@@ -70,15 +37,13 @@ def repo_loader(repo_url: str) -> list[dict[str, str]]:
     path = Path(destination_folder)
 
     if path.exists():
-        if SKIP_UPDATE:
-            logger.info(f"▶▶ Skipping update for {repo_url}")
-        else:
+        if PULL_UPDATES:
             logger.info(f"🗘 Checking for updates: {repo_url}")
             try:
                 repo = git.Repo(path)
                 origin = repo.remotes.origin
 
-                # Fetch and pull latest changes
+                # fetch and pull latest changes
                 origin.fetch()
                 origin.pull()
                 logger.info("✅ Repository is up to date.")
@@ -89,6 +54,8 @@ def repo_loader(repo_url: str) -> list[dict[str, str]]:
                 )
                 shutil.rmtree(path, ignore_errors=True)
                 git.Repo.clone_from(repo_url, path)
+        else:
+            logger.info(f"▶▶ Skipping update for {repo_url}")
     else:
         logger.info(f"🛠️ Cloning {repo_url} to {destination_folder}")
         try:
@@ -102,14 +69,14 @@ def repo_loader(repo_url: str) -> list[dict[str, str]]:
 
 def get_username_repo(repo_url: str) -> str:
     """
-    More robust URL parsing. Handles trailing slashes, .git extensions,
+    Git repo URL parsing. Handles trailing slashes, .git extensions,
     and SSH formats (git@github.com:user/repo.git)
     """
     clean_url = repo_url.rstrip("/")
     if clean_url.endswith(".git"):
         clean_url = clean_url[:-4]
 
-    # Handle SSH format
+    # handle SSH format
     if ":" in clean_url and not clean_url.startswith("http"):
         clean_url = clean_url.split(":")[-1]
 
@@ -118,8 +85,8 @@ def get_username_repo(repo_url: str) -> str:
         username, repo = parts[-2], parts[-1]
         return f"repos/{username}/{repo}"
 
-    # Fallback
-    return "repos/unknown_user/unknown_repo"
+    # fallback
+    return f"repos/unknown_user/repo-{str(uuid.uuid4())[:8]}"
 
 
 def read_files(root_dir: Path) -> list[dict[str, str]]:
@@ -150,20 +117,20 @@ def read_files(root_dir: Path) -> list[dict[str, str]]:
 
         ext = file_path.suffix.lower()
 
-        # Skip universally ignored binary/media extensions
+        # ignored binary/media files
         if ext in UNIVERSAL_IGNORE_EXTS:
             continue
 
-        # Skip large files
+        # skip large files
         if file_path.stat().st_size > MAX_FILE_SIZE_MB * 1024 * 1024:
             logger.warning(f"⏩ Skipping large file: {file_str}")
             continue
 
         try:
-            # unknown encodings
+            # unknown file encodings
             content = file_path.read_text(encoding="utf-8", errors="ignore")
 
-            # check if it's a binary file
+            # ignore binary file
             if "\x00" in content:
                 logger.warning(f"⏩ Skipping apparent binary file: {file_str}")
                 continue

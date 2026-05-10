@@ -88,7 +88,7 @@ def retrieve_hybrid(
         ]
     )
 
-    # 1. Base Hybrid Search
+    # base hybrid search
     results = client.query_points(
         collection_name=COLLECTION_NAME,
         prefetch=[
@@ -113,7 +113,7 @@ def retrieve_hybrid(
         with_payload=True,
     ).points
 
-    # 2. Component Hydration Strategy
+    # component hydration strategy
     hydrated_results: list[models.ScoredPoint] = []
     seen_files = set()
 
@@ -124,7 +124,7 @@ def retrieve_hybrid(
         hydrated_results.append(res)
         seen_files.add(file_path)
 
-        # Trigger Hydration if an Angular template is found
+        # hydration for Angular templates
         if file_path.endswith(".component.html"):
             sibling_ts_path = file_path.replace(".html", ".ts")
 

@@ -9,7 +9,6 @@ class ParsedChunk:
     name: str
     parent: str
     code: str
-    # ADDED: A dictionary to hold all the rich AST data
     metadata: dict = field(default_factory=dict)
 
     def to_dict(self):

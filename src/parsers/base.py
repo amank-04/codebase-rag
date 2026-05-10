@@ -35,7 +35,6 @@ class EntityPayload(BaseModel):
 class BaseLangParser(ABC):
     """
     Abstract Base Class for language-specific RAG parsers.
-    Delegates AST traversal to Tree-sitter C-level queries.
     """
 
     def __init__(self, lang_name: str, grammar: Any):
@@ -70,17 +69,16 @@ class BaseLangParser(ABC):
         return self._dedupe_entities(entities)
 
     # --- Shared Utilities ---
-
     def get_text(self, node: Node, source: bytes) -> str:
-        """Safely extracts text from a tree-sitter node."""
+        """Safely extracts text from a tree-sitter node"""
         return source[node.start_byte : node.end_byte].decode("utf-8", errors="ignore")
 
     def compact_ws(self, text: str) -> str:
-        """Removes excessive whitespace for cleaner signatures/snippets."""
+        """Removes excessive whitespace"""
         return re.sub(r"\s+", " ", text).strip()
 
     def run_query(self, query_key: str, node: Node) -> Dict[str, List[Node]]:
-        """Executes a pre-compiled tree-sitter query against a node."""
+        """Executes a tree-sitter query against a node."""
         query_str = self.queries.get(query_key)
         if not query_str:
             return {}

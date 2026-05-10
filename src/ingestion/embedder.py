@@ -81,20 +81,20 @@ def encode_chunks(chunks: list[dict]) -> np.ndarray:
 
 def encode_dual_vectors(chunks: list[dict]) -> list[dict]:
     """
-    Generates both vectors for the Qdrant Hybrid setup.
+    Generates both vectors for the Hybrid setup.
     Returns a list of dicts containing the dense array and sparse indices/values.
     """
     texts = [build_embedding_text(c) for c in chunks]
 
-    # Generate Dense Vectors (Nomic)
+    # dense vectors (Nomic)
     dense_embeddings = _encode_and_truncate(texts, prefix="search_document: ")
 
-    # Generate Sparse Vectors (BM42)
+    # sparse vectors (BM42)
     sparse_embeddings = list(
         _sparse_model.embed(texts, batch_size=Config.embed_batch_size)
     )
 
-    # Combine them for the Qdrant payload
+    # combine both embeds
     final_vectors = []
     for dense, sparse in zip(dense_embeddings, sparse_embeddings):
         final_vectors.append(
@@ -111,11 +111,9 @@ def encode_dual_vectors(chunks: list[dict]) -> list[dict]:
 
 
 def encode_hybrid_query(query: str) -> dict:
-    """Encodes the user's natural language search into both formats."""
-    # Dense Query
+    """Encodes the query into both formats."""
     dense_query = _encode_and_truncate([query], prefix="search_query: ")
 
-    # Sparse Query (BM42)
     sparse_query = list(_sparse_model.query_embed([query]))
 
     return {
@@ -128,11 +126,11 @@ def encode_hybrid_query(query: str) -> dict:
 
 
 def encode_query(query: str) -> np.ndarray:
-    """Encodes the user's natural language search."""
+    """Encodes the query"""
     return _encode_and_truncate([query], prefix="search_query: ")
 
 
 def encode_single(chunk: dict) -> np.ndarray:
-    """Helper for encoding a single chunk on the fly."""
+    """Helper for encoding a single chunk"""
     text = build_embedding_text(chunk)
     return _encode_and_truncate([text], prefix="search_document: ")
