@@ -6,13 +6,26 @@ import git
 from git.exc import GitCommandError, InvalidGitRepositoryError
 
 from src.core.logger import get_logger
-from src.utils.langs import normalize_lang
 
 MAX_FILE_SIZE_MB = 1.5
 PULL_UPDATES: bool = False  # enable the pull logic
 
 logger = get_logger(__name__)
 
+LANGUAGES_MAP = {
+    "py": "python",
+    "js": "javascript",
+    "jsx": "javascript",
+    "ts": "typescript",
+    "tsx": "typescript",
+    "cpp": "cpp",
+    "rs": "rust",
+    "go": "go",
+    "java": "java",
+    "php": "php",
+    "cs": "csharp",
+}
+    
 UNIVERSAL_IGNORE_EXTS = {
     ".png",".jpg",".jpeg",".gif",".svg",".webp",  # images
     ".pdf",".zip",".tar",".gz",".rar",            # files
@@ -135,7 +148,8 @@ def read_files(root_dir: Path) -> list[dict[str, str]]:
                 logger.warning(f"⏩ Skipping apparent binary file: {file_str}")
                 continue
 
-            lang = normalize_lang(ext.lstrip("."))
+            ext = (ext.lstrip("."))
+            lang = LANGUAGES_MAP.get(ext, ext) 
 
             data.append(
                 {
