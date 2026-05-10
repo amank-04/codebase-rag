@@ -1,4 +1,3 @@
-from pprint import pprint
 from typing import Dict, List
 
 from tree_sitter import Node
@@ -11,7 +10,6 @@ from src.parsers.typescript.queries import (
     IMPORT_QUERY,
     JSX_QUERY,
 )
-from src.parsers.typescript.test_code import typescript_test_code
 
 
 class TypeScriptParser(BaseLangParser):
@@ -269,10 +267,3 @@ class TypeScriptParser(BaseLangParser):
             )
 
         return entities
-
-
-if __name__ == "__main__":
-    parser = TypeScriptParser()
-    payloads = parser.parse(typescript_test_code)
-    model_dicts = [p.model_dump() for p in payloads]
-    pprint(model_dicts)
