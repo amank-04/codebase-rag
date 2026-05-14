@@ -12,7 +12,9 @@ COLLECTION_NAME = "codebase"
 logger = get_logger(__name__)
 
 # Reusing the client connection is critical for performance
-client = QdrantClient(url=Config.qdrant_url, api_key=Config.qdrant_api_key)
+client = QdrantClient(
+    url=Config.qdrant_url, api_key=Config.qdrant_api_key, check_compatibility=False
+)
 
 
 def init_db() -> None:
