@@ -14,10 +14,16 @@ def generate_rag_response(query: str, retrieved_payloads: list[dict]):
     # Inject the context into the System Prompt
     system_prompt = SYSTEM_PROMPT_TEMPLATE.format(context=formatted_context)
 
-    # Construct the message array
+    enforced_query = (
+        f"User Question: {query}\n\n"
+        f"CRITICAL REMINDER: You must answer using ONLY the codebase context provided above. "
+        f"If the codebase context does not explicitly contain the answer, you must reply EXACTLY with: "
+        f"'I cannot find the answer in the provided codebase context.' Do not invent features."
+    )
+
     messages = [
         {"role": "system", "content": system_prompt},
-        {"role": "user", "content": query},
+        {"role": "user", "content": enforced_query},
     ]
 
     print(f"\n🤖 LLM ({Config.ollama_model}) is thinking...\n" + "-" * 50)
