@@ -3,6 +3,7 @@ from dataclasses import asdict, dataclass, field
 
 @dataclass
 class ParsedChunk:
+    chunk_id: str
     file_path: str
     language: str
     code_type: str

@@ -1,6 +1,6 @@
 # src/parsers/parser.py
+import uuid
 from pathlib import Path
-from typing import List
 
 from src.core.config import Config
 from src.core.logger import get_logger
@@ -25,7 +25,17 @@ class GlobalParser:
             ".md": "markdown",
         }
 
-    def parse_file(self, file_path: str, content: str) -> List[ParsedChunk]:
+    def _generate_chunk_id(self, *identifiers) -> str:
+        """
+        Generates a deterministic UUID based on the chunk's structural identity.
+        If the file content updates but the structure (path, name, etc.) remains
+        the same, this guarantees the ID stays the same to overwrite in Qdrant.
+        """
+        unique_string = "|".join(str(i) for i in identifiers)
+        # uuid5 requires a namespace and a string to generate a deterministic hash
+        return str(uuid.uuid5(uuid.NAMESPACE_DNS, unique_string))
+
+    def parse_file(self, file_path: str, content: str) -> list[ParsedChunk]:
         """Routes the file to the correct parsing strategy."""
         ext = Path(file_path).suffix.lower()
         language = self.EXTENSION_MAP.get(ext, "unknown")
@@ -55,8 +65,16 @@ class GlobalParser:
             extracted_entities = self.ts_parser.parse(content, file_path)
 
             for entity in extracted_entities:
+                chunk_id = self._generate_chunk_id(
+                    file_path,
+                    entity.code_type,
+                    entity.context.parent_symbol,
+                    entity.name,
+                )
+
                 chunks.append(
                     ParsedChunk(
+                        chunk_id=chunk_id,
                         file_path=file_path,
                         language=language,
                         code_type=entity.code_type,
@@ -78,12 +96,14 @@ class GlobalParser:
 
         return chunks
 
-    def _parse_html(self, file_path: str, content: str) -> List[ParsedChunk]:
+    def _parse_html(self, file_path: str, content: str) -> list[ParsedChunk]:
         try:
             clean_html = sanitize_html_for_rag(content)
             if clean_html:
+                chunk_id = self._generate_chunk_id(file_path, "template")
                 return [
                     ParsedChunk(
+                        chunk_id=chunk_id,
                         file_path=file_path,
                         language="html",
                         code_type="template",
@@ -96,9 +116,11 @@ class GlobalParser:
             logger.error(f"HTML Parsing failed for {file_path}: {e}")
         return []
 
-    def _parse_markdown(self, file_path: str, content: str) -> List[ParsedChunk]:
+    def _parse_markdown(self, file_path: str, content: str) -> list[ParsedChunk]:
+        chunk_id = self._generate_chunk_id(file_path, "markdown")
         return [
             ParsedChunk(
+                chunk_id=chunk_id,
                 file_path=file_path,
                 language="markdown",
                 code_type="documentation",
@@ -110,10 +132,12 @@ class GlobalParser:
 
     def _parse_raw(
         self, file_path: str, content: str, language: str
-    ) -> List[ParsedChunk]:
+    ) -> list[ParsedChunk]:
         """A simple fallback for things like configs, env templates, etc."""
+        chunk_id = self._generate_chunk_id(file_path, "raw_text")
         return [
             ParsedChunk(
+                chunk_id=chunk_id,
                 file_path=file_path,
                 language=language,
                 code_type="raw_text",
