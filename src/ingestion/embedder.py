@@ -1,3 +1,5 @@
+from typing import Any
+
 import numpy as np
 from fastembed import SparseTextEmbedding
 from sentence_transformers import SentenceTransformer
@@ -48,8 +50,8 @@ def build_embedding_text(chunk: dict) -> str:
     """Builds the textual representation of the chunk for semantic search."""
     parts = []
 
-    if chunk.get("type"):
-        parts.append(f"type: {chunk['type']}")
+    if chunk.get("code_type"):
+        parts.append(f"type: {chunk['code_type']}")
 
     if chunk.get("name"):
         parts.append(f"name: {chunk['name']}")
@@ -65,7 +67,6 @@ def build_embedding_text(chunk: dict) -> str:
 
     if metadata.get("signature"):
         parts.append(f"signature: {metadata['signature']}")
-    # ---------------------------------------------------
 
     parts.append("code:")
     parts.append(chunk.get("code", ""))
@@ -73,7 +74,7 @@ def build_embedding_text(chunk: dict) -> str:
     return "\n".join(parts)
 
 
-def encode_chunks(chunks: list[dict]) -> np.ndarray:
+def encode_chunks(chunks: list[Any]) -> np.ndarray:
     """Encodes standard chunks for single-vector architectures."""
     texts = [build_embedding_text(c) for c in chunks]
     return _encode_and_truncate(texts, prefix="search_document: ")

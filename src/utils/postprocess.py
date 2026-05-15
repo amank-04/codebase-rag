@@ -49,8 +49,6 @@ def consolidate_results(results: list, score_threshold: float = 0.40) -> list[di
         # Sort the list of tuples based on line_from
         sorted_snippets = sorted(data["combined_code"], key=lambda x: x)
 
-        print("\n\n", sorted_snippets[0], "\n\n")
-
         # Extract code snippet
         ordered_code_strings = [item[1] for item in sorted_snippets]
 
