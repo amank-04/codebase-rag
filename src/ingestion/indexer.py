@@ -149,6 +149,7 @@ def retrieve_hybrid(
         hydrated_results: list[models.ScoredPoint] = []
         seen_files = set()
 
+        missing_siblings = []
         for res in results:
             payload = res.payload or {}
             file_path = payload.get("file_path", "")
@@ -163,36 +164,36 @@ def retrieve_hybrid(
                 if sibling_ts_path not in seen_files:
                     logger.info(f"💧 Hydrating missing sibling: {sibling_ts_path}")
 
-                    sibling_records, _ = client.scroll(
-                        collection_name=COLLECTION_NAME,
-                        scroll_filter=models.Filter(
-                            must=[
-                                models.FieldCondition(
-                                    key="repo_name",
-                                    match=models.MatchValue(value=repo_name),
-                                ),
-                                models.FieldCondition(
-                                    key="file_path",
-                                    match=models.MatchValue(value=sibling_ts_path),
-                                ),
-                            ]
-                        ),
-                        limit=5,
-                        with_payload=True,
-                    )
-
-                    # type-casting
-                    for record in sibling_records:
-                        hydrated_point = models.ScoredPoint(
-                            id=record.id,
-                            version=0,
-                            score=res.score,
-                            payload=record.payload,
-                            vector=None,
-                        )
-                        hydrated_results.append(hydrated_point)
-
+                    missing_siblings.append(sibling_ts_path)
                     seen_files.add(sibling_ts_path)
+
+        if missing_siblings:
+            sibling_records, _ = client.scroll(
+                collection_name=COLLECTION_NAME,
+                scroll_filter=models.Filter(
+                    must=[
+                        models.FieldCondition(
+                            key="repo_name", match=models.MatchValue(value=repo_name)
+                        ),
+                        models.FieldCondition(
+                            key="file_path", match=models.MatchAny(any=missing_siblings)
+                        ),  # Single batch query!
+                    ]
+                ),
+                limit=len(missing_siblings),
+                with_payload=True,
+            )
+
+            # type-casting
+            for record in sibling_records:
+                hydrated_point = models.ScoredPoint(
+                    id=record.id,
+                    version=0,
+                    score=res.score,
+                    payload=record.payload,
+                    vector=None,
+                )
+                hydrated_results.append(hydrated_point)
 
         return hydrated_results
 
