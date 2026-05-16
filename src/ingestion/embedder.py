@@ -1,49 +1,34 @@
 from typing import Any
 
 import numpy as np
-from fastembed import SparseTextEmbedding
-from sentence_transformers import SentenceTransformer
+from fastembed import SparseTextEmbedding, TextEmbedding
 
 from src.core.config import Config
 from src.core.logger import get_logger
 
 logger = get_logger(__name__)
 
-# --- 1. The Dense Model (Semantic Intent) ---
-_dense_model = SentenceTransformer(
-    "nomic-ai/nomic-embed-text-v1.5",
-    trust_remote_code=True,
-)
-
-# --- 2. The Sparse Model (BM42 Keyword Matching) ---
+_dense_model = TextEmbedding(model_name="nomic-ai/nomic-embed-text-v1.5")
 _sparse_model = SparseTextEmbedding(
     model_name="Qdrant/bm42-all-minilm-l6-v2-attentions"
 )
 
 
 def _encode_and_truncate(texts: list[str], prefix: str) -> np.ndarray:
-    """
-    Core encoding loop that applies Nomic's task prefixes and
-    performs Matryoshka truncation if needed.
-    """
     prefixed_texts = [f"{prefix}{t}" for t in texts]
 
-    # Generate base 768-dimension embeddings
-    embeddings = _dense_model.encode(
-        prefixed_texts,
-        batch_size=Config.embed_batch_size,
-        normalize_embeddings=False,  # normalization handle after truncation
+    # FastEmbed yields generators, so we list() it
+    embeddings = np.array(
+        list(_dense_model.embed(prefixed_texts, batch_size=Config.embed_batch_size))
     )
 
-    # Matryoshka Truncation: Slice down to configured dimensions (e.g., 256)
     if hasattr(Config, "embed_dim") and Config.embed_dim < 768:
         embeddings = embeddings[:, : Config.embed_dim]
 
-    # L2 Normalize the final vectors (Required for Cosine Similarity)
+    # FastEmbed output is already normalized, but since we truncate,
+    # we just keep your L2 normalization logic here.
     norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
-    embeddings = embeddings / np.maximum(norms, 1e-12)
-
-    return embeddings
+    return embeddings / np.maximum(norms, 1e-12)
 
 
 def build_embedding_text(chunk: dict) -> str:

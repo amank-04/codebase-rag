@@ -14,7 +14,6 @@ dependencies = [
     "tree-sitter>=0.23,<0.24",
     "tree-sitter-python>=0.25.0",
     "tree-sitter-typescript>=0.23.2",
-    "sentence-transformers>=5.4.1",
     "bs4>=0.0.2",
     "fastembed>=0.8.0",
     "einops>=0.8.2",
