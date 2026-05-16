@@ -1,23 +1,19 @@
-import os
-from dataclasses import dataclass
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-@dataclass
-class Config:
-    # External API Keys
-    qdrant_url = os.getenv("QDRANT_URL") or "http://localhost:6333"
-    qdrant_api_key = os.getenv("QDRANT_API_KEY") or ""
-    openai_api_key = os.getenv("OPENAI_API_KEY") or ""
-    ollama_model = os.getenv("OLLAMA_MODEL") or "qwen2.5-coder:3b"
+class Config(BaseSettings):
+    qdrant_url: str = "http://localhost:6333"
+    qdrant_api_key: str = ""
+    openai_api_key: str = ""
+    ollama_model: str = "qwen2.5-coder:3b"
 
-    # Internal
-    device = "cpu"
+    device: str = "cpu"
+    prefetch_limit: int = 40
+    embed_batch_size: int = 32
+    embed_dim: int = 256
+    context_size: int = 8192
 
-    # Hyper-Parameters for Hybrid Search
-    prefetch_limit = 40
-    final_k = 7
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    # Embedding Parameters
-    embed_batch_size = 32
-    embed_dim = 256
-    context_size = 8192
+
+settings = Config()
