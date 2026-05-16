@@ -3,7 +3,7 @@ from typing import Any
 import numpy as np
 from fastembed import SparseTextEmbedding, TextEmbedding
 
-from src.core.config import Config
+from src.core.config import settings
 from src.core.logger import get_logger
 
 logger = get_logger(__name__)
@@ -19,11 +19,11 @@ def _encode_and_truncate(texts: list[str], prefix: str) -> np.ndarray:
 
     # FastEmbed yields generators, so we list() it
     embeddings = np.array(
-        list(_dense_model.embed(prefixed_texts, batch_size=Config.embed_batch_size))
+        list(_dense_model.embed(prefixed_texts, batch_size=settings.embed_batch_size))
     )
 
-    if hasattr(Config, "embed_dim") and Config.embed_dim < 768:
-        embeddings = embeddings[:, : Config.embed_dim]
+    if hasattr(settings, "embed_dim") and settings.embed_dim < 768:
+        embeddings = embeddings[:, : settings.embed_dim]
 
     # FastEmbed output is already normalized, but since we truncate,
     # we just keep your L2 normalization logic here.
@@ -77,7 +77,7 @@ def encode_dual_vectors(chunks: list[dict]) -> list[dict]:
 
     # sparse vectors (BM42)
     sparse_embeddings = list(
-        _sparse_model.embed(texts, batch_size=Config.embed_batch_size)
+        _sparse_model.embed(texts, batch_size=settings.embed_batch_size)
     )
 
     # combine both embeds

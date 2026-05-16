@@ -117,7 +117,7 @@ if __name__ == "__main__":
     target_repo = "https://github.com/gothinkster/react-redux-realworld-example-app.git"
 
     # 1. First, index the repo (You can comment this out after the first run!)
-    # add_new_repo(target_repo)
+    add_new_repo(target_repo)
 
     # 2. Then, launch the chat interface
     query = (

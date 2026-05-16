@@ -1,6 +1,6 @@
 from ollama import chat
 
-from src.core.config import Config
+from src.core.config import settings
 from src.generation.prompt import SYSTEM_PROMPT_TEMPLATE, build_context_string
 
 
@@ -26,12 +26,12 @@ def generate_rag_response(query: str, retrieved_payloads: list[dict]):
         {"role": "user", "content": enforced_query},
     ]
 
-    print(f"\n🤖 LLM ({Config.ollama_model}) is thinking...\n" + "-" * 50)
+    print(f"\n🤖 LLM ({settings.ollama_model}) is thinking...\n" + "-" * 50)
 
     # Stream the inference
     try:
         stream = chat(
-            model=Config.ollama_model,
+            model=settings.ollama_model,
             messages=messages,
             stream=True,
         )

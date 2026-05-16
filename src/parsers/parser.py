@@ -2,7 +2,7 @@
 import uuid
 from pathlib import Path
 
-from src.core.config import Config
+from src.core.config import settings
 from src.core.logger import get_logger
 from src.parsers.models import ParsedChunk
 from src.parsers.typescript.parser import TypeScriptParser
@@ -143,6 +143,6 @@ class GlobalParser:
                 code_type="raw_text",
                 name=Path(file_path).name,
                 parent="",
-                code=content[: Config.context_size],
+                code=content[: settings.context_size],
             )
         ]

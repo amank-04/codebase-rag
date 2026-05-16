@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Tuple
 
 from qdrant_client import QdrantClient, models
 
-from src.core.config import Config
+from src.core.config import settings
 from src.core.logger import get_logger
 from src.ingestion.embedder import encode_hybrid_query
 
@@ -14,7 +14,9 @@ logger = get_logger(__name__)
 # Reusing the client connection is critical for performance
 try:
     client = QdrantClient(
-        url=Config.qdrant_url, api_key=Config.qdrant_api_key, check_compatibility=False
+        url=settings.qdrant_url,
+        api_key=settings.qdrant_api_key,
+        check_compatibility=False,
     )
 except Exception as e:
     logger.error(f"🚨 Failed to connect to Qdrant client: {e}")
@@ -32,7 +34,7 @@ def setup_collection(client: QdrantClient, collection_name: str = COLLECTION_NAM
             )
 
             # Using Matryoshka truncation in Config, default to 768 for Nomic
-            dense_dim = Config.embed_dim if hasattr(Config, "embed_dim") else 768
+            dense_dim = settings.embed_dim if hasattr(settings, "embed_dim") else 768
 
             client.create_collection(
                 collection_name=collection_name,

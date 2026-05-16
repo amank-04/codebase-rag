@@ -1,24 +1,26 @@
 [project]
 name = "code-rag"
 version = "0.1.0"
-description = "Add your description here"
+description = "Local-first codebase RAG engine using Hybrid Search and AST chunking"
 readme = "README.md"
 requires-python = "==3.12.*"
 dependencies = [
-    "transformers>=4.44.2,<5.0.0",
-    "torch>=2.2.0",
-    "llama-cloud>=2.4.1",
-    "llama-index-core>=0.14.21",
+    # Vector DB & Embeddings (Lightweight CPU)
     "qdrant-client>=1.17.1",
-    "gitpython>=3.1.49",
+    "fastembed>=0.8.0",
+    "numpy>=2.0.0",
+
+    # Local LLM Generation
+    "ollama>=0.6.2",
+
+    # AST Parsing & Scraping
     "tree-sitter>=0.23,<0.24",
     "tree-sitter-python>=0.25.0",
     "tree-sitter-typescript>=0.23.2",
     "bs4>=0.0.2",
-    "fastembed>=0.8.0",
-    "einops>=0.8.2",
     "lxml>=6.1.0",
-    "numpy>=2.4.4",
-    "ollama>=0.6.2",
+
+    # Utilities & Config
+    "gitpython>=3.1.49",
     "pydantic-settings>=2.14.1",
 ]
