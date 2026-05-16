@@ -25,23 +25,55 @@ LANGUAGES_MAP = {
     "php": "php",
     "cs": "csharp",
 }
-    
+
 UNIVERSAL_IGNORE_EXTS = {
-    ".png",".jpg",".jpeg",".gif",".svg",".webp",  # images
-    ".pdf",".zip",".tar",".gz",".rar",            # files
-    ".mp4",".webm",".mp3",".wav",                 # videos
-    ".ttf",".otf",".woff",".woff2",".eot",        # other formats
-    ".pyc",".pyd",".so",".dll",".exe",".bin",     # binaries
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".svg",
+    ".webp",  # images
+    ".pdf",
+    ".zip",
+    ".tar",
+    ".gz",
+    ".rar",  # files
+    ".mp4",
+    ".webm",
+    ".mp3",
+    ".wav",  # videos
+    ".ttf",
+    ".otf",
+    ".woff",
+    ".woff2",
+    ".eot",  # other formats
+    ".pyc",
+    ".pyd",
+    ".so",
+    ".dll",
+    ".exe",
+    ".bin",  # binaries
 }
 
 EXCLUDED_DIRS = {
-    "dist","build","node_modules","__pycache__",
-    ".next","out""generated","coverage",
+    "dist",
+    "build",
+    "node_modules",
+    "__pycache__",
+    ".next",
+    "outgenerated",
+    "coverage",
 }
 
 EXCLUDED_FILES = {
-    "package-lock.json","yarn.lock","pnpm-lock.yaml","bun.lock",
-    ".editorconfig",".prettierrc",".gitignore",".gitkeep",
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lock",
+    ".editorconfig",
+    ".prettierrc",
+    ".gitignore",
+    ".gitkeep",
 }
 
 
@@ -72,7 +104,7 @@ def repo_loader(repo_url: str) -> list[dict[str, str]]:
     else:
         logger.info(f"🛠️ Cloning {repo_url} to {destination_folder}")
         try:
-            git.Repo.clone_from(repo_url, path)
+            git.Repo.clone_from(repo_url, path, env={"GIT_TERMINAL_PROMPT": "0"})
         except GitCommandError as e:
             logger.error(f"❌ Failed to clone repository: {e}")
             return []
@@ -148,8 +180,8 @@ def read_files(root_dir: Path) -> list[dict[str, str]]:
                 logger.warning(f"⏩ Skipping apparent binary file: {file_str}")
                 continue
 
-            ext = (ext.lstrip("."))
-            lang = LANGUAGES_MAP.get(ext, ext) 
+            ext = ext.lstrip(".")
+            lang = LANGUAGES_MAP.get(ext, ext)
 
             data.append(
                 {
