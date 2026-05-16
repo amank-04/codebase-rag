@@ -11,15 +11,10 @@ services:
     environment:
       - QDRANT__SERVICE__ANALYTICS_TRACKING=false
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:6333/health"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
 
   # --- Local LLM Server ---
   ollama:
-    image: ollama/ollama:latest
+    image: alpine/ollama:latest
     container_name: ollama-server
     ports:
       - "11434:11434"
@@ -32,6 +27,19 @@ services:
       timeout: 5s
       retries: 3
 
+  # --- Automated Model Puller (Init System) ---
+  ollama-init:
+    image: alpine/ollama:latest
+    container_name: ollama-init
+    # tells the init container to route commands to our main server
+    environment:
+      - OLLAMA_HOST=ollama:11434
+    depends_on:
+      ollama:
+        condition: service_healthy
+    # Pull the model, and once finished, stop container automatically
+    command: pull qwen2.5-coder:3b
+
   # --- Codebase RAG ---
   app:
     build:
@@ -40,13 +48,14 @@ services:
     container_name: code-rag-app
     depends_on:
       qdrant:
-        condition: service_healthy
-      ollama:
-        condition: service_healthy
+        condition: service_started
+      ollama-init:
+        # Wait for the INIT container to finish successfully
+        condition: service_completed_successfully
     environment:
       - QDRANT_URL=http://qdrant:6333
       - OLLAMA_MODEL=qwen2.5-coder:3b
-    # Keep the container running or map it to an interactive shell if testing manually
+      - OLLAMA_HOST=http://ollama:11434
     stdin_open: true
     tty: true
 

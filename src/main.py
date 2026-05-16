@@ -110,8 +110,8 @@ if __name__ == "__main__":
     # 1. First, index the repo (You can comment this out after the first run!)
     # add_new_repo(target_repo)
 
-    # 2. Then, launch the chat interface
-    query = (
-        "How does the app integrate with Stripe to process premium user subscriptions?"
+    chat_codebase(target_repo, "How does the admin add a new product to the cart?")
+    chat_codebase(
+        target_repo,
+        "How does the app integrate with Stripe to process premium user subscriptions?",
     )
-    chat_codebase(target_repo, query)
