@@ -4,8 +4,6 @@ from src.core.logger import get_logger
 from src.generation.llm import generate_rag_response
 from src.ingestion.embedder import encode_dual_vectors
 from src.ingestion.indexer import add_points_to_db, retrieve_hybrid
-
-# Pipeline Imports
 from src.ingestion.loader import get_username_repo, repo_loader
 from src.parsers.parser import GlobalParser
 from src.utils.postprocess import consolidate_results
@@ -67,28 +65,23 @@ def chat_codebase(repo_url: str, query: str):
     print("\n" + "=" * 60)
     print(f"🚀 Codebase RAG Engine Initialized: {repo_name}")
     print("🧠 Engine: Qdrant Native Hybrid + Qwen2.5-Coder (Ollama)")
-    print("💡 Type 'exit' or 'quit' to shut down the server.")
     print("=" * 60 + "\n")
 
     # The Interactive RAG Loop
-    # while True:
     try:
-        # query = input("🧑‍💻 You: ")
-
         if query.strip().lower() in ["exit", "quit", "q"]:
             print("\n👋 Shutting down RAG Engine. Goodbye!")
             sys.exit(0)
 
         if not query.strip():
             return
-            # continue
 
         logger.info(f"🔍 Searching Qdrant for: '{query}'")
 
-        # --- STEP A: NATIVE HYBRID RETRIEVAL ---
+        #  Native Hybrid Retrival
         raw_results = retrieve_hybrid(query=query, repo_name=repo_name, limit=25)
 
-        # --- STEP B: POST-PROCESSING ---
+        # Post Processing
         consolidated = consolidate_results(raw_results, score_threshold=0.30)
 
         print("\n--- DEBUG: FILES SENT TO LLM ---")
@@ -100,11 +93,9 @@ def chat_codebase(repo_url: str, query: str):
             print(
                 "\n🤖 LLM: I couldn't find any relevant code for that query in the database.\n"
             )
-            # continue
 
-        # --- STEP C: LLM GENERATION ---
+        # LLM Generation
         generate_rag_response(query=query, retrieved_payloads=consolidated)
-        print("\n" + "-" * 60)
 
     except KeyboardInterrupt:
         print("\n\n👋 Process interrupted. Shutting down gracefully...")
@@ -117,7 +108,7 @@ if __name__ == "__main__":
     target_repo = "https://github.com/gothinkster/react-redux-realworld-example-app.git"
 
     # 1. First, index the repo (You can comment this out after the first run!)
-    add_new_repo(target_repo)
+    # add_new_repo(target_repo)
 
     # 2. Then, launch the chat interface
     query = (
