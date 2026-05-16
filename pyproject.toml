@@ -9,18 +9,16 @@ dependencies = [
     "qdrant-client>=1.17.1",
     "fastembed>=0.8.0",
     "numpy>=2.0.0",
-
     # Local LLM Generation
     "ollama>=0.6.2",
-
     # AST Parsing & Scraping
     "tree-sitter>=0.23,<0.24",
     "tree-sitter-python>=0.25.0",
     "tree-sitter-typescript>=0.23.2",
     "bs4>=0.0.2",
     "lxml>=6.1.0",
-
     # Utilities & Config
     "gitpython>=3.1.49",
     "pydantic-settings>=2.14.1",
+    "streamlit>=1.57.0",
 ]

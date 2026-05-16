@@ -46,6 +46,8 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: code-rag-app
+    ports:
+      - 8501:8501
     depends_on:
       qdrant:
         condition: service_started

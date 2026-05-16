@@ -34,5 +34,7 @@ COPY --from=builder /app/.venv /app/.venv
 # Copy your source code
 COPY src/ /app/src
 
-# Set the entrypoint to run your main execution script
-CMD ["python", "-m", "src.main"]
+# Streamlit port
+EXPOSE 8501
+
+CMD ["python", "-m", "streamlit", "run", "src/ui.py", "--server.port=8501", "--server.address=0.0.0.0"]
