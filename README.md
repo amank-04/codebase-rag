@@ -1,131 +1,114 @@
 # Codebase RAG — Developer Knowledge Assistant
 
-> Built from a real problem: understanding unfamiliar codebases under pressure.
+> **Stop grepping, start querying.** A local-first, low-latency, and high-precision RAG engine built to help developers safely onboard, navigate unfamiliar codebases, and pinpoint the root cause of pipeline issues without reading massive files.
 
 ---
 
-## 🚧 Why This Project Exists
+## 🚀 Key Architectural Strengths
 
-Most of my experience has been in fast-moving startup environments where context switches are constant.
-
-One day you're building a feature, the next day you're debugging someone else’s code — often written by freshers or interns — with little to no documentation. The expectation is simple but tough:
-
-* Understand the system quickly
-* Find the issue
-* Fix it without breaking anything
-
-In reality, this is slow, mentally expensive, and error-prone.
-
-This project is an attempt to solve that problem.
+* **AST-Native Parsing:** Uses **Tree-sitter** to parse language grammar into Abstract Syntax Trees, slicing code accurately at function/class boundaries rather than relying on arbitrary character splitting.
+* **Cost-Efficient Hybrid Search:** Blends semantic intent (**Nomic Dense Vectors**) and exact keyword matching (**BM42 Sparse Vectors**) directly inside **Qdrant**, ranked using Reciprocal Rank Fusion (RRF).
+* **Zero-Hallucination Guardrails:** Implements a strict, context-grounded prompt window with deterministic fallback rules. If the answer isn't in the codebase context, the LLM will explicitly decline to answer rather than inventing logic.
+* **Hybrid Intelligence Engine:** Features an intelligent provider chain that automatically shifts from a local instance to lightning-fast, ultra-low-cost cloud models depending on environment configurations.
 
 ---
 
-## 💡 What This Project Does
+## 🛠️ The Fallback Chain & Cost Optimization
 
-This is a **RAG (Retrieval-Augmented Generation) system for codebases** that helps you:
+To support developers on any hardware constraint, the system follows a hierarchical model tier routing. It uses the most cost-efficient, code-focused model available based on your `.env` keys:
 
-* Understand unfamiliar code faster
-* Locate relevant logic instantly
-* Answer questions grounded in actual code
-* Reduce time spent searching and guessing
+$$\text{Claude 3.5 Haiku} \rightarrow \text{Gemini 1.5 Flash} \rightarrow \text{GPT-4o Mini} \rightarrow \text{Ollama (Local Fallback: Qwen2.5-Coder:3b)}$$
 
-Instead of relying on memory or manual exploration, the system retrieves **contextually relevant code snippets** and uses them to generate accurate, grounded responses.
+> 💡 **Low-Spec Hardware Note:** If you are running on a low-spec machine or lacking a dedicated GPU, running fully local inference on your CPU can cause major execution latency. We highly recommend adding a **Gemini** or **Claude** API key to your `.env` to offload inference to the cloud for a fraction of a cent per query while keeping your vector storage native and secure.
 
 ---
 
-## 🧠 How It Works (High Level)
+## 🧰 Tech Stack
 
-1. **Ingestion**
-
-   * Clones a repository
-   * Parses code using AST (Tree-sitter)
-   * Falls back to safe chunking when needed
-
-2. **Embedding**
-
-   * Converts code chunks into vector representations
-
-3. **Indexing**
-
-   * Stores embeddings in a vector database
-
-4. **Retrieval**
-
-   * Finds the most relevant code snippets for a query
-
-5. **(Next) Generation**
-
-   * Uses retrieved context to answer questions
+* **Package Manager:** `uv` (Ultra-fast Python project management)
+* **Parsing Engine:** Tree-sitter (Python, TypeScript, JavaScript, HTML, Markdown)
+* **Embeddings & Vector Database:** FastEmbed (CPU-optimized ONNX runtime) & Qdrant DB
+* **User Interface:** Streamlit (Streaming terminal context to a clean Web UI)
+* **Orchestration:** Docker Compose (Multi-stage builds, persistent volumes, automated init-containers)
 
 ---
 
-## ⚙️ Core Focus
+## 🗂️ AST Parser Language Support
 
-This project prioritizes:
+The pipeline features a modular routing architecture designed to handle distinct structural chunking strategies based on file types. While fallback mechanisms ingest any plaintext file, deep AST-level chunking is systematically enabled for the following languages:
 
-* **Accuracy over hype** → grounded answers from real code
-* **Local-first setup** → minimal dependency on external APIs
-* **Robust parsing** → works across multiple languages
-* **Production mindset** → logging, fallback systems, modular design
+| Language | Supported Extensions | Parsing Strategy / Core | Status |
+| :--- | :--- | :--- | :--- |
+| **TypeScript** | `.ts`, `.tsx` | Tree-sitter AST (`TypeScriptParser`) | ✅ Production Ready |
+| **JavaScript** | `.js`, `.jsx` | Tree-sitter AST (`TypeScriptParser`) | ✅ Production Ready |
+| **HTML** | `.html` | DOM Component Extraction (`BeautifulSoup4`) | ✅ Production Ready |
+| **Markdown** | `.md` | Documentation Structural Chunking | ✅ Production Ready |
+| **Python** | `.py` | Bare Fallback (Raw Context Chunking) | 🧪 Planned AST Integration |
 
----
+### 🛠️ How to Add a New Language Parser
+The system is built to be easily extensible. To introduce an AST parser for a new language (e.g., Python, Go, Rust):
 
-## 🧩 Current Capabilities
-
-* Multi-language code parsing (AST-based)
-* Structured chunking (function/class level)
-* Semantic search over code
-* Metadata-aware retrieval
-* Resilient fallback mechanisms
-
----
-
-## 🚀 What’s Coming Next
-
-* Reranking for higher precision retrieval
-* Hybrid search (keyword + semantic)
-* Context optimization for LLMs
-* Answer generation layer
-* Evaluation pipeline
+1. **Register the Extension:** Add the file extension mapping to the `self.EXTENSION_MAP` dictionary inside `src/parsers/parser.py`.
+2. **Implement the Base Class:** Create your parser under `src/parsers/[language]/parser.py`, inheriting from `BaseLangParser` (found in `src/parsers/base.py`).
+3. **Define Tree-sitter Queries:** Author your structural S-expression queries (capturing definitions, names, blocks) in a `queries.py` file within your new parser directory.
+4. **Route the Parser:** Instantiate and link your new language parser inside the `GlobalParser.parse_file` routing layer.
 
 ---
 
-## 🛠️ Tech Stack
+## ⚡ Quick Start (Zero-Touch Local Deployment)
 
-* Python
-* Tree-sitter (AST parsing)
-* Qdrant (vector database)
-* Local embedding models
-* Modular RAG pipeline
+The entire stack is containerized. A dedicated `ollama-init` service acts as an automated setup step—waiting for the model server to become healthy, verifying or pulling the LLM file, and then yielding directly to your application container.
+
+### 1. Configure the Environment
+
+Clone the repository and copy the example environment file:
+
+```bash
+cp .env.example .env
+
+```
+
+*(Optional: Open `.env` and paste your cloud provider API keys to skip local CPU model inference).*
+
+### 2. Boot the Engine
+
+Run the Docker Compose orchestration to launch the Streamlit frontend, Qdrant database, and Ollama server:
+
+```bash
+docker compose up --build
+
+```
+
+### 3. Open the UI
+
+Navigate to **`http://localhost:8501`** in your browser.
+
+* Paste any public Git URL into the sidebar to pull, parse, and embed the repository into Qdrant.
+* Ask direct questions about the codebase structure (e.g., *"Where are the Redux actions defined?"*, *"How does user authorization validate the JWT?"*).
+
+---
+
+## 📦 Directory Layout
+
+```text
+├── src/
+│   ├── core/          # App configuration, Pydantic settings, and logging
+│   ├── generation/    # LLM token routing logic, prompt templates, and streaming clients
+│   ├── ingestion/     # Git repo loaders, vector indexers, and FastEmbed logic
+│   ├── parsers/       # Language-specific Tree-sitter AST extraction strategies
+│   ├── utils/         # Post-processing and context consolidation algorithms
+│   └── ui.py          # Streamlit UI implementation
+├── Dockerfile         # Multi-stage, lean runtime image configuration
+├── docker-compose.yml # Orchestration stack containing app, database, and init services
+└── pyproject.toml     # Pinpointed Python dependency definitions
+
+```
 
 ---
 
-## 🎯 Who This Is For
+## 🤝 Contributing for Pipeline Maintenance
 
-* Developers working with unfamiliar codebases
-* Engineers in fast-paced startup environments
-* Anyone tired of “grep + guess” debugging
-* Teams onboarding new developers
+Want to help optimize the pipeline? We prioritize efficiency. Keep these design goals in mind:
 
----
-
-## 📌 Philosophy
-
-This is not just another AI project.
-
-It’s built around a very practical idea:
-
-> “Help developers understand code faster — without breaking things.”
-
----
-
-## 🤝 Contributing
-
-Open to improvements, especially around:
-
-* better parsing strategies
-* retrieval quality
-* evaluation methods
-* real-world use cases
-
----
+* Ensure all database calls utilize batch operations (e.g. unified scroll queries during sibling hydration loops) to avoid $N+1$ query issues across the network.
+* Keep dependencies lightweight; avoid pulling heavy framework libraries (`torch`, `transformers`) into the ingest layer—rely on FastEmbed's lean ONNX footprint.
