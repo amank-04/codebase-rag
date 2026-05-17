@@ -4,7 +4,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Config(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
     qdrant_api_key: str = ""
-    openai_api_key: str = ""
+
+    # --- External Provider API Keys ---
+    anthropic_api_key: str | None = None
+    google_api_key: str | None = None
+    openai_api_key: str | None = None
+
+    # --- Local Fallback ---
     ollama_model: str = "qwen2.5-coder:3b"
 
     device: str = "cpu"

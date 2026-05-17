@@ -1,7 +1,7 @@
 import sys
 
 from src.core.logger import get_logger
-from src.generation.llm import generate_rag_response
+from src.generation.llm import stream_rag_response
 from src.ingestion.embedder import encode_dual_vectors
 from src.ingestion.indexer import add_points_to_db, retrieve_hybrid
 from src.ingestion.loader import get_username_repo, repo_loader
@@ -95,7 +95,7 @@ def chat_codebase(repo_url: str, query: str):
             )
 
         # LLM Generation
-        generate_rag_response(query=query, retrieved_payloads=consolidated)
+        stream_rag_response(query=query, retrieved_payloads=consolidated)
 
     except KeyboardInterrupt:
         print("\n\n👋 Process interrupted. Shutting down gracefully...")
