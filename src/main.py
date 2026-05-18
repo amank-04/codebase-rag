@@ -105,13 +105,10 @@ def chat_codebase(repo_url: str, query: str):
 
 
 if __name__ == "__main__":
-    target_repo = "https://github.com/gothinkster/react-redux-realworld-example-app.git"
+    parser = GlobalParser()
+    with open("src/test_py.py", "r") as f:
+        data = f.read()
 
-    # 1. First, index the repo (You can comment this out after the first run!)
-    # add_new_repo(target_repo)
-
-    chat_codebase(target_repo, "How does the admin add a new product to the cart?")
-    chat_codebase(
-        target_repo,
-        "How does the app integrate with Stripe to process premium user subscriptions?",
-    )
+    parsed = parser.parse_file("src/test_py.py", data)
+    with open("parsed_test_py", "w") as f:
+        f.write(str(parsed))

@@ -5,6 +5,7 @@ from pathlib import Path
 from src.core.config import settings
 from src.core.logger import get_logger
 from src.parsers.models import ParsedChunk
+from src.parsers.python.parser import PythonParser
 from src.parsers.typescript.parser import TypeScriptParser
 from src.parsers.utils import sanitize_html_for_rag
 
@@ -14,6 +15,7 @@ logger = get_logger(__name__)
 class GlobalParser:
     def __init__(self):
         self.ts_parser = TypeScriptParser()
+        self.py_parser = PythonParser()
 
         self.EXTENSION_MAP = {
             ".ts": "typescript",
@@ -45,7 +47,10 @@ class GlobalParser:
 
         #  Tree-Sitter (AST Parsing)
         if language in ["typescript", "javascript"]:
-            return self._parse_ast(file_path, content, language)
+            return self._parse_typescript_ast(file_path, content, language)
+
+        elif language == "python":
+            return self._parse_python_ast(file_path, content)
 
         # DOM parsing
         elif language == "html":
@@ -59,7 +64,7 @@ class GlobalParser:
         else:
             return self._parse_raw(file_path, content, language)
 
-    def _parse_ast(self, file_path: str, content: str, language: str):
+    def _parse_typescript_ast(self, file_path: str, content: str, language: str):
         chunks = []
         try:
             extracted_entities = self.ts_parser.parse(content, file_path)
@@ -94,6 +99,39 @@ class GlobalParser:
         except Exception as e:
             logger.error(f"AST Parsing failed for {file_path}: {e}")
 
+        return chunks
+
+    def _parse_python_ast(self, file_path: str, content: str) -> list[ParsedChunk]:
+        chunks = []
+        try:
+            extracted_entities = self.py_parser.parse(content, file_path)
+            for entity in extracted_entities:
+                chunk_id = self._generate_chunk_id(
+                    file_path,
+                    entity.code_type,
+                    entity.context.parent_symbol,
+                    entity.name,
+                )
+                chunks.append(
+                    ParsedChunk(
+                        chunk_id=chunk_id,
+                        file_path=file_path,
+                        language="python",
+                        code_type=entity.code_type,
+                        name=entity.name,
+                        parent=entity.context.parent_symbol,
+                        code=entity.snippet,
+                        metadata={
+                            "signature": entity.signature,
+                            "docstring": entity.docstring,
+                            "line_from": entity.line_from,
+                            "line_to": entity.line_to,
+                            "decorators": entity.context.decorators,
+                        },
+                    )
+                )
+        except Exception as e:
+            logger.error(f"Python AST Parsing failed for {file_path}: {e}")
         return chunks
 
     def _parse_html(self, file_path: str, content: str) -> list[ParsedChunk]:
