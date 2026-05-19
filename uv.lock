@@ -203,6 +203,7 @@ dependencies = [
     { name = "qdrant-client" },
     { name = "streamlit" },
     { name = "tree-sitter" },
+    { name = "tree-sitter-java" },
     { name = "tree-sitter-python" },
     { name = "tree-sitter-typescript" },
 ]
@@ -222,6 +223,7 @@ requires-dist = [
     { name = "qdrant-client", specifier = ">=1.17.1" },
     { name = "streamlit", specifier = ">=1.57.0" },
     { name = "tree-sitter", specifier = ">=0.23,<0.24" },
+    { name = "tree-sitter-java", specifier = "==0.23.2" },
     { name = "tree-sitter-python", specifier = "==0.23.2" },
     { name = "tree-sitter-typescript", specifier = ">=0.23.2" },
 ]
@@ -1398,6 +1400,21 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/7b/bd/8a9edcbcf8a76b0bf58e3b927ed291e3598e063d56667367762833cc8709/tree_sitter-0.23.2-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:8caebe65bc358759dac2500d8f8feed3aed939c4ade9a684a1783fe07bc7d5db", size = 574307, upload-time = "2024-10-24T15:30:32.085Z" },
     { url = "https://files.pythonhosted.org/packages/0c/c2/3fb2c6c0ae2f59a7411dc6d3e7945e3cb6f34c8552688708acc8b2b13f83/tree_sitter-0.23.2-cp312-cp312-win_amd64.whl", hash = "sha256:fc5a72eb50d43485000dbbb309acb350467b7467e66dc747c6bb82ce63041582", size = 117858, upload-time = "2024-10-24T15:30:33.353Z" },
     { url = "https://files.pythonhosted.org/packages/e2/18/4ca2c0f4a0c802ebcb3a92264cc436f1d54b394fa24dfa76bf57cdeaca9e/tree_sitter-0.23.2-cp312-cp312-win_arm64.whl", hash = "sha256:a0320eb6c7993359c5f7b371d22719ccd273f440d41cf1bd65dac5e9587f2046", size = 102496, upload-time = "2024-10-24T15:30:34.782Z" },
+]
+
+[[package]]
+name = "tree-sitter-java"
+version = "0.23.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/43/f5/c3afaf20ef8fb6427b46c87439821c2efea3efaf091828499834d5f3a5d8/tree_sitter_java-0.23.2.tar.gz", hash = "sha256:f9969e75c79e5ab449ef5e2f9ae666b04a9266ba4d5d3127a0c1303926549406", size = 137662, upload-time = "2024-09-01T10:38:58.397Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a6/70/8c002a7588cfeb6b7a2ccec6467e57cb4febaedd1088d75b4a66cd85883d/tree_sitter_java-0.23.2-cp38-abi3-macosx_10_9_x86_64.whl", hash = "sha256:43e3582b735a496f1fc014d775588a4b3ed62105e61e499db04684a39e4a0a20", size = 59447, upload-time = "2024-09-01T10:38:47.897Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/ca/67578c14833552d44cf376cf86ecdc2f9b90360c0a00fad4f783270f4009/tree_sitter_java-0.23.2-cp38-abi3-macosx_11_0_arm64.whl", hash = "sha256:18c4d3cd04831cabc75973345eeba25f40e3cd34a7715f694a007493c86b14c3", size = 62559, upload-time = "2024-09-01T10:38:49.499Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/7a/f549f35baaad1cda21c9cd3d235a1bb435ffaeb837b16e94eee2b6ab050f/tree_sitter_java-0.23.2-cp38-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:bb0bf0c5105d3cccb59c0ca2fe91362393f671e1090a352d901e6ced2e99cd4b", size = 88439, upload-time = "2024-09-01T10:38:50.911Z" },
+    { url = "https://files.pythonhosted.org/packages/42/ad/93c4d499f83dc025189df14579ed09f8c197c72ad21c9700161d9044e60b/tree_sitter_java-0.23.2-cp38-abi3-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:b5437d8d65ea6b0a475426cc391ce8e642ed7198d22953be7c0e142b6a43c9ec", size = 86752, upload-time = "2024-09-01T10:38:52.589Z" },
+    { url = "https://files.pythonhosted.org/packages/b8/c7/3f93e6c426a7c32724427f7cdb28104cacf277fc5a89f6e48629ab49a2bc/tree_sitter_java-0.23.2-cp38-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:0e0cb669e23da890a02daa03d0f5deba890cd6613b4ea34473d174c7b002b8df", size = 88727, upload-time = "2024-09-01T10:38:53.622Z" },
+    { url = "https://files.pythonhosted.org/packages/c5/8a/75d352e08859c94dfafcabe704b838b26fcf88eb4609576038c23211a80b/tree_sitter_java-0.23.2-cp38-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:00c56dc90e2258dda7c1ed13c96c16553576106460dffb135ca6fd82f51175d0", size = 85090, upload-time = "2024-09-01T10:38:54.65Z" },
+    { url = "https://files.pythonhosted.org/packages/22/50/01060b60c89302c41f9066f57d45b724dddf17c2d623f3e30aa453501f8c/tree_sitter_java-0.23.2-cp38-abi3-win_amd64.whl", hash = "sha256:949705d38ed496f14dd66bf76f2ec6fdd21387d011849c36c79477b4fabd46dd", size = 60475, upload-time = "2024-09-01T10:38:56.646Z" },
 ]
 
 [[package]]

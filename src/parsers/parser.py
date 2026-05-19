@@ -4,6 +4,7 @@ from pathlib import Path
 
 from src.core.config import settings
 from src.core.logger import get_logger
+from src.parsers.java.parser import JavaParser
 from src.parsers.models import ParsedChunk
 from src.parsers.python.parser import PythonParser
 from src.parsers.typescript.parser import TypeScriptParser
@@ -16,12 +17,14 @@ class GlobalParser:
     def __init__(self):
         self.ts_parser = TypeScriptParser()
         self.py_parser = PythonParser()
+        self.java_parser = JavaParser()
 
         self.EXTENSION_MAP = {
             ".ts": "typescript",
             ".tsx": "typescript",
             ".js": "javascript",
             ".jsx": "javascript",
+            ".java": "java",
             ".py": "python",
             ".html": "html",
             ".md": "markdown",
@@ -49,8 +52,13 @@ class GlobalParser:
         if language in ["typescript", "javascript"]:
             return self._parse_typescript_ast(file_path, content, language)
 
+        # Python
         elif language == "python":
             return self._parse_python_ast(file_path, content)
+
+        # Java
+        elif language == "java":
+            return self._parse_java_ast(file_path, content)
 
         # DOM parsing
         elif language == "html":
@@ -63,6 +71,39 @@ class GlobalParser:
         # Fallback
         else:
             return self._parse_raw(file_path, content, language)
+
+    def _parse_java_ast(self, file_path: str, content: str) -> list[ParsedChunk]:
+        chunks = []
+        try:
+            extracted_entities = self.java_parser.parse(content, file_path)
+            for entity in extracted_entities:
+                chunk_id = self._generate_chunk_id(
+                    file_path,
+                    entity.code_type,
+                    entity.context.parent_symbol,
+                    entity.name,
+                )
+                chunks.append(
+                    ParsedChunk(
+                        chunk_id=chunk_id,
+                        file_path=file_path,
+                        language="java",
+                        code_type=entity.code_type,
+                        name=entity.name,
+                        parent=entity.context.parent_symbol,
+                        code=entity.snippet,
+                        metadata={
+                            "signature": entity.signature,
+                            "docstring": entity.docstring,
+                            "line_from": entity.line_from,
+                            "line_to": entity.line_to,
+                            "decorators": entity.context.decorators,
+                        },
+                    )
+                )
+        except Exception as e:
+            logger.error(f"Java AST Parsing failed for {file_path}: {e}")
+        return chunks
 
     def _parse_typescript_ast(self, file_path: str, content: str, language: str):
         chunks = []
