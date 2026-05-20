@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     uv sync --frozen --no-install-project --no-dev
 
-# --- Stage 2: Lean Runtime ---
+# --- Stage 2: Minimal Runtime ---
 FROM python:3.12-slim-bookworm AS runtime
 
 # Prevent Python from writing pyc files and buffering stdout/stderr
@@ -23,18 +23,21 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install system dependencies (git is required by gitpython)
+# Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy the pre-built virtual environment from the builder stage
+# Copy the pre-built venv from the builder stage
 COPY --from=builder /app/.venv /app/.venv
 
-# Copy your source code
+# Copy source code
 COPY src/ /app/src
 
 # Streamlit port
 EXPOSE 8501
 
-CMD ["python", "-m", "streamlit", "run", "src/ui.py", "--server.port=8501", "--server.address=0.0.0.0"]
+# FastApi server
+EXPOSE 8000
+
+CMD ["python", "-m", "uvicorn", "src.api.server:app", "--host", "0.0.0.0", "--port", "8000"]

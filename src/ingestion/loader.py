@@ -129,17 +129,17 @@ def read_files(root_dir: Path, is_git: bool = True) -> list[dict[str, str]]:
         file_list = list(root_dir.rglob("*"))
 
     for file_path in file_list:
-        # Guard clause: ensure it is a file and not an accidental directory reference
+        # Parse only files
         if not file_path.is_file():
             continue
 
-        # Get the file path relative to the root directory for storing clean paths in Qdrant
+        # File path relative to the root directory
         try:
             relative_str = str(file_path.relative_to(root_dir))
         except ValueError:
             relative_str = str(file_path)
 
-        # Skip explicit exclusions or paths inside hidden/build directories
+        # Skip explicit excluded files
         path_parts = set(file_path.parts)
         if (path_parts & EXCLUDED_DIRS) or (file_path.name in EXCLUDED_FILES):
             continue
