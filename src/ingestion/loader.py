@@ -6,6 +6,7 @@ import git
 from git.exc import GitCommandError, InvalidGitRepositoryError
 
 from src.core.logger import get_logger
+from src.utils.loader_helper import EXCLUDED_DIRS, EXCLUDED_FILES, UNIVERSAL_IGNORE_EXTS
 
 MAX_FILE_SIZE_MB = 1.5
 PULL_UPDATES: bool = False  # enable the pull logic
@@ -26,173 +27,151 @@ LANGUAGES_MAP = {
     "cs": "csharp",
 }
 
-UNIVERSAL_IGNORE_EXTS = {
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".gif",
-    ".svg",
-    ".webp",  # images
-    ".pdf",
-    ".zip",
-    ".tar",
-    ".gz",
-    ".rar",  # files
-    ".mp4",
-    ".webm",
-    ".mp3",
-    ".wav",  # videos
-    ".ttf",
-    ".otf",
-    ".woff",
-    ".woff2",
-    ".eot",  # other formats
-    ".pyc",
-    ".pyd",
-    ".so",
-    ".dll",
-    ".exe",
-    ".bin",  # binaries
-}
 
-EXCLUDED_DIRS = {
-    "dist",
-    "build",
-    "node_modules",
-    "__pycache__",
-    ".next",
-    "outgenerated",
-    "coverage",
-}
-
-EXCLUDED_FILES = {
-    "package-lock.json",
-    "yarn.lock",
-    "pnpm-lock.yaml",
-    "bun.lock",
-    ".editorconfig",
-    ".prettierrc",
-    ".gitignore",
-    ".gitkeep",
-}
+def is_local_path(target: str) -> bool:
+    """Determines if the target string represents a local directory path."""
+    if target.startswith(("http://", "https://", "git@")):
+        return False
+    return True
 
 
-def repo_loader(repo_url: str) -> list[dict[str, str]]:
-    destination_folder = get_username_repo(repo_url)
+def repo_loader(target: str) -> list[dict[str, str]]:
+    """
+    Polymorphic loader targeting both remote git URLs and local source directories.
+    """
+    if is_local_path(target):
+        path = Path(target).resolve()
+        if not path.exists() or not path.is_dir():
+            logger.error(
+                f"❌ Local path does not exist or is not a directory: {target}"
+            )
+            return []
+        logger.info(f"📂 Processing local project directory: {path}")
+        return read_files(path, is_git=False)
+
+    # --- Remote Git Workflow ---
+    destination_folder = get_username_repo(target)
     path = Path(destination_folder)
 
     if path.exists():
         if PULL_UPDATES:
-            logger.info(f"🗘 Checking for updates: {repo_url}")
+            logger.info(f"🗘 Checking for updates: {target}")
             try:
                 repo = git.Repo(path)
                 origin = repo.remotes.origin
-
-                # fetch and pull latest changes
                 origin.fetch()
                 origin.pull()
                 logger.info("✅ Repository is up to date.")
-
             except (InvalidGitRepositoryError, GitCommandError) as e:
                 logger.warning(
                     f"⚠️ Git error on existing folder. Wiping and re-cloning... ({e})"
                 )
                 shutil.rmtree(path, ignore_errors=True)
-                git.Repo.clone_from(repo_url, path)
+                git.Repo.clone_from(target, path)
         else:
-            logger.info(f"▶▶ Skipping update for {repo_url}")
+            logger.info(f"▶▶ Skipping update for {target}")
     else:
-        logger.info(f"🛠️ Cloning {repo_url} to {destination_folder}")
+        logger.info(f"🛠️ Cloning {target} to {destination_folder}")
         try:
-            git.Repo.clone_from(repo_url, path, env={"GIT_TERMINAL_PROMPT": "0"})
+            git.Repo.clone_from(target, path, env={"GIT_TERMINAL_PROMPT": "0"})
         except GitCommandError as e:
             logger.error(f"❌ Failed to clone repository: {e}")
             return []
 
-    return read_files(path)
+    return read_files(path, is_git=True)
 
 
-def get_username_repo(repo_url: str) -> str:
+def get_username_repo(target: str) -> str:
     """
-    Git repo URL parsing. Handles trailing slashes, .git extensions,
-    and SSH formats (git@github.com:user/repo.git)
+    Generates a unique identifier string. Handles remote URLs,
+    SSH prefixes, and extracts names from local absolute paths.
     """
-    clean_url = repo_url.rstrip("/")
+    if is_local_path(target):
+        path = Path(target).resolve()
+        # Returns e.g., "local/my-project-name"
+        return f"local/{path.name}"
+
+    clean_url = target.rstrip("/")
     if clean_url.endswith(".git"):
         clean_url = clean_url[:-4]
 
-    # handle SSH format
     if ":" in clean_url and not clean_url.startswith("http"):
         clean_url = clean_url.split(":")[-1]
 
     parts = clean_url.split("/")
     if len(parts) >= 2:
-        username, repo = parts[-2], parts[-1]
-        return f"repos/{username}/{repo}"
+        return f"repos/{parts[-2]}/{parts[-1]}"
 
-    # fallback
     return f"repos/unknown_user/repo-{str(uuid.uuid4())[:8]}"
 
 
-def read_files(root_dir: Path) -> list[dict[str, str]]:
+def read_files(root_dir: Path, is_git: bool = True) -> list[dict[str, str]]:
+    """
+    Crawls code files. Uses Git index tracing if available for speed/cleanliness,
+    and drops back to an optimized recursive file-system walk for local paths.
+    """
     data: list[dict[str, str]] = []
+    file_list: list[Path] = []
 
-    try:
-        repo = git.Repo(root_dir)
-        tracked_files = repo.git.ls_files().splitlines()
-    except InvalidGitRepositoryError:
-        logger.error(f"❌ Cannot read files: Not a valid git repository at {root_dir}")
-        return []
+    if is_git:
+        try:
+            repo = git.Repo(root_dir)
+            # Extracts paths relative to the root directory from the git index
+            file_list = [root_dir / f for f in repo.git.ls_files().splitlines() if f]
+        except InvalidGitRepositoryError:
+            logger.warning(
+                f"⚠️ Not a valid git repository at {root_dir}. Falling back to system walk."
+            )
+            is_git = False
 
-    for file_str in tracked_files:
-        if not file_str:
+    if not is_git:
+        # Optimized recursive filesystem sweep for local directories
+        file_list = list(root_dir.rglob("*"))
+
+    for file_path in file_list:
+        # Guard clause: ensure it is a file and not an accidental directory reference
+        if not file_path.is_file():
             continue
 
-        file_path = root_dir / file_str
+        # Get the file path relative to the root directory for storing clean paths in Qdrant
+        try:
+            relative_str = str(file_path.relative_to(root_dir))
+        except ValueError:
+            relative_str = str(file_path)
 
-        if set(file_path.parts) & EXCLUDED_DIRS:
-            continue
-
-        if file_path.name in EXCLUDED_FILES:
-            continue
-
-        # file was tracked but deleted locally before commit
-        if not file_path.exists() or not file_path.is_file():
+        # Skip explicit exclusions or paths inside hidden/build directories
+        path_parts = set(file_path.parts)
+        if (path_parts & EXCLUDED_DIRS) or (file_path.name in EXCLUDED_FILES):
             continue
 
         ext = file_path.suffix.lower()
-
-        # ignored binary/media files
         if ext in UNIVERSAL_IGNORE_EXTS:
             continue
 
-        # skip large files
         if file_path.stat().st_size > MAX_FILE_SIZE_MB * 1024 * 1024:
-            logger.warning(f"⏩ Skipping large file: {file_str}")
+            logger.warning(f"⏩ Skipping large file: {relative_str}")
             continue
 
         try:
-            # unknown file encodings
             content = file_path.read_text(encoding="utf-8", errors="ignore")
 
-            # ignore binary file
             if "\x00" in content:
-                logger.warning(f"⏩ Skipping apparent binary file: {file_str}")
+                logger.warning(f"⏩ Skipping apparent binary file: {relative_str}")
                 continue
 
-            ext = ext.lstrip(".")
-            lang = LANGUAGES_MAP.get(ext, ext)
+            clean_ext = ext.lstrip(".")
+            lang = LANGUAGES_MAP.get(clean_ext, clean_ext)
 
             data.append(
                 {
-                    "file_path": file_str,
+                    "file_path": relative_str,
                     "content": content,
                     "language": lang,
                 }
             )
 
         except Exception as e:
-            logger.error(f"⚠️ Failed to process {file_str}: {e}")
+            logger.error(f"⚠️ Failed to process {relative_str}: {e}")
             continue
 
     logger.info(f"✅ Successfully read {len(data)} valid files for RAG ingestion.")
