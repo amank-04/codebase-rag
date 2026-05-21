@@ -4,10 +4,13 @@ from typing import Any
 
 import structlog
 
+from core.config import settings
 
-def setup_logging(is_production: bool = True):
+
+def setup_logging():
     """Initializes structlog for the entire application."""
 
+    is_production = settings.is_production
     # Shared processors for both dev and prod
     shared_processors = [
         structlog.stdlib.add_log_level,
