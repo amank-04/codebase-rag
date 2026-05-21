@@ -1,41 +1,47 @@
 import logging
-import os
-from logging.handlers import RotatingFileHandler
+import sys
+from typing import Any
 
-LOG_DIR = "logs"
-LOG_FILE = "app.log"
-MAX_BYTES = 10 * 1024 * 1024  # 10 MB per file
-BACKUP_COUNT = 5  # Keep last 5 files
-
-os.makedirs(LOG_DIR, exist_ok=True)
+import structlog
 
 
-def get_logger(name: str = "rag_app") -> logging.Logger:
-    logger = logging.getLogger(name)
-    logger.setLevel(logging.INFO)
+def setup_logging(is_production: bool = True):
+    """Initializes structlog for the entire application."""
 
-    if logger.handlers:  # Prevent duplicate handlers
-        return logger
+    # Shared processors for both dev and prod
+    shared_processors = [
+        structlog.stdlib.add_log_level,
+        structlog.stdlib.add_logger_name,
+        structlog.processors.TimeStamper(fmt="iso"),
+        structlog.processors.StackInfoRenderer(),
+        structlog.processors.format_exc_info,
+    ]
 
-    log_path = os.path.join(LOG_DIR, LOG_FILE)
+    if is_production:
+        # JSON format for ELK / Datadog
+        processors = shared_processors + [
+            structlog.processors.dict_tracebacks,
+            structlog.processors.JSONRenderer(),
+        ]
+    else:
+        # Pretty terminal output for local development
+        processors = shared_processors + [structlog.dev.ConsoleRenderer(colors=True)]
 
-    formatter = logging.Formatter(
-        fmt="%(asctime)s | %(levelname)s | %(name)s | %(filename)s:%(lineno)d | %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
+    structlog.configure(
+        processors=processors,
+        logger_factory=structlog.stdlib.LoggerFactory(),
+        wrapper_class=structlog.stdlib.BoundLogger,
+        cache_logger_on_first_use=True,
     )
 
-    # File handler with rotation
-    file_handler = RotatingFileHandler(
-        log_path, maxBytes=MAX_BYTES, backupCount=BACKUP_COUNT
+    # Python logging to bridge into structlog
+    logging.basicConfig(
+        format="%(message)s",
+        stream=sys.stdout,
+        level=logging.INFO,
     )
 
-    file_handler.setFormatter(formatter)
 
-    # Console handler (optional but useful)
-    console_handler = logging.StreamHandler()
-    console_handler.setFormatter(formatter)
-
-    logger.addHandler(file_handler)
-    logger.addHandler(console_handler)
-
-    return logger
+def get_logger(name: str) -> Any:
+    """Returns a structured logger instance."""
+    return structlog.get_logger(name)
