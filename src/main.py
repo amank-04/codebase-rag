@@ -1,6 +1,8 @@
 import sys
+import time
 
 from src.core.logger import get_logger
+from src.core.metrics import ACTIVE_INGESTION_TASKS, INGESTION_DURATION, PIPELINE_ERRORS
 from src.generation.llm import stream_rag_response
 from src.ingestion.embedder import encode_dual_vectors
 from src.ingestion.indexer import add_points_to_db, retrieve_hybrid
@@ -13,49 +15,66 @@ logger = get_logger(__name__)
 
 def add_new_repo(repo_url: str):
     """Handles ETL: Extracts code, parses, embeds, and indexes to Qdrant."""
-    repo_name = get_username_repo(repo_url)
-    files = repo_loader(repo_url)
+    start_time = time.perf_counter()
+    ACTIVE_INGESTION_TASKS.inc()
 
-    parser = GlobalParser()
-    logger.info(f"⚙️ Parsing {len(files)} files for {repo_name}")
+    log = logger.bind(repo=repo_url)
+    log.info("ingestion_started")
 
-    points = []
-    for f in files:
-        content = f.get("content") or ""
-        file_path = f.get("file_path") or ""
+    try:
+        repo_name = get_username_repo(repo_url)
+        files = repo_loader(repo_url)
 
-        parsed = parser.parse_file(file_path, content)
+        parser = GlobalParser()
+        logger.info(f"⚙️ Parsing {len(files)} files for {repo_name}")
 
-        if not parsed:
-            continue
+        points = []
+        for f in files:
+            content = f.get("content") or ""
+            file_path = f.get("file_path") or ""
 
-        chunk_dicts = [chunk.to_dict() for chunk in parsed]
+            parsed = parser.parse_file(file_path, content)
 
-        embeddings = encode_dual_vectors(chunk_dicts)
+            if not parsed:
+                continue
 
-        for chunk, embed in zip(parsed, embeddings):
-            points.append(
-                (
-                    embed["dense_vector"],
-                    embed["sparse_vector"],
-                    {
-                        "id": chunk.chunk_id,
-                        "type": chunk.code_type,
-                        "name": chunk.name,
-                        "parent": chunk.parent,
-                        "file_path": chunk.file_path,
-                        "lang": chunk.language,
-                        "code": chunk.code,
-                        "metadata": chunk.metadata,
-                        "repo_name": repo_name,
-                    },
+            chunk_dicts = [chunk.to_dict() for chunk in parsed]
+
+            embeddings = encode_dual_vectors(chunk_dicts)
+
+            for chunk, embed in zip(parsed, embeddings):
+                points.append(
+                    (
+                        embed["dense_vector"],
+                        embed["sparse_vector"],
+                        {
+                            "id": chunk.chunk_id,
+                            "type": chunk.code_type,
+                            "name": chunk.name,
+                            "parent": chunk.parent,
+                            "file_path": chunk.file_path,
+                            "lang": chunk.language,
+                            "code": chunk.code,
+                            "metadata": chunk.metadata,
+                            "repo_name": repo_name,
+                        },
+                    )
                 )
-            )
 
-    logger.info(f"🧩 Total Points: {len(points)}")
-    logger.info("💾 Saving to DB...")
-    add_points_to_db(points)
-    logger.info("✅ Data successfully saved to DB")
+            add_points_to_db(points)
+        duration = time.perf_counter() - start_time
+        INGESTION_DURATION.labels(repo_name=repo_url, status="success").observe(
+            duration
+        )
+        log.info("ingestion_completed", duration=duration, total_chunks=len(points))
+    except Exception as e:
+        duration = time.perf_counter() - start_time
+        PIPELINE_ERRORS.labels(module="ingestion", error_type=type(e).__name__).inc()
+        INGESTION_DURATION.labels(repo_name=repo_url, status="failed").observe(duration)
+        log.error("ingestion_crashed", error=str(e), exc_info=True)
+        raise
+    finally:
+        ACTIVE_INGESTION_TASKS.dec()
 
 
 def chat_codebase(repo_url: str, query: str):

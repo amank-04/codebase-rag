@@ -19,7 +19,7 @@ class Config(BaseSettings):
     embed_dim: int = 256
     context_size: int = 8192
 
-    is_production = False
+    is_production: bool = True
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
