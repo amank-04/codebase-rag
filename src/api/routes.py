@@ -9,12 +9,14 @@ from src.core.logger import get_logger
 from src.generation.llm import stream_rag_response
 from src.ingestion.indexer import retrieve_hybrid
 from src.ingestion.loader import get_username_repo
+from src.ingestion.rerank import CrossEncoderReranker
 from src.main import add_new_repo
 from src.utils.postprocess import consolidate_results
 
 router = APIRouter()
 REPO_DB_FILE = "data/indexed_repos.json"
 logger = get_logger(__name__)
+reranker = CrossEncoderReranker()
 
 
 def get_indexed_repos() -> list[dict]:
@@ -77,12 +79,15 @@ async def chat_with_codebase(request: ChatRequest):
 
     # Retrieve Context
     raw_results = retrieve_hybrid(
-        query=request.query, repo_name=request.repo_name, limit=25
+        query=request.query, repo_name=request.repo_name, limit=40
     )
-    consolidated = consolidate_results(raw_results, score_threshold=0.30)
+    consolidated = consolidate_results(raw_results, score_threshold=0.10)
 
-    # Handle Empty Context
-    if not consolidated:
+    final_context = reranker.rerank(
+        query=request.query, retrieved_docs=consolidated, top_k=5
+    )
+
+    if not final_context:
 
         async def empty_stream():
             yield "data: I cannot find the answer in the provided codebase context.\n\n"
