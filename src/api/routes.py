@@ -84,7 +84,10 @@ async def chat_with_codebase(request: ChatRequest):
     consolidated = consolidate_results(raw_results, score_threshold=0.10)
 
     final_context = reranker.rerank(
-        query=request.query, retrieved_docs=consolidated, top_k=5
+        query=request.query,
+        retrieved_docs=consolidated,
+        top_k=5,
+        confidence_threshold=0.30,
     )
 
     if not final_context:
