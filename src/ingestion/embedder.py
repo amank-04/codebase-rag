@@ -25,8 +25,7 @@ def _encode_and_truncate(texts: list[str], prefix: str) -> np.ndarray:
     if hasattr(settings, "embed_dim") and settings.embed_dim < 768:
         embeddings = embeddings[:, : settings.embed_dim]
 
-    # FastEmbed output is already normalized, but since we truncate,
-    # we just keep your L2 normalization logic here.
+    # L2 normalization
     norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
     return embeddings / np.maximum(norms, 1e-12)
 
@@ -44,7 +43,7 @@ def build_embedding_text(chunk: dict) -> str:
     if chunk.get("parent"):
         parts.append(f"class: {chunk['parent']}")
 
-    # --- NEW: INJECT RICH METADATA FOR NOMIC TO READ ---
+    # --- INJECT RICH METADATA FOR NOMIC TO READ ---
     metadata = chunk.get("metadata", {})
 
     if metadata.get("docstring"):
