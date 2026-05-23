@@ -11,6 +11,24 @@ COLLECTION_NAME = "codebase"
 
 logger = get_logger(__name__)
 
+
+def setup_qdrant_indices(client, collection_name: str):
+    """Creates B-Tree indices on metadata fields for instantaneous filtering."""
+    # Index the repository name for fast tenant isolation
+    client.create_payload_index(
+        collection_name=collection_name,
+        field_name="repo_name",
+        field_schema=models.PayloadSchemaType.KEYWORD,
+    )
+
+    # Index the file path for fast diff engine purges
+    client.create_payload_index(
+        collection_name=collection_name,
+        field_name="file_path",
+        field_schema=models.PayloadSchemaType.KEYWORD,
+    )
+
+
 # Reusing the client connection is critical for performance
 try:
     client = QdrantClient(
@@ -18,6 +36,7 @@ try:
         api_key=settings.qdrant_api_key,
         check_compatibility=False,
     )
+    setup_qdrant_indices(client, COLLECTION_NAME)
 except Exception as e:
     logger.error(f"🚨 Failed to connect to Qdrant client: {e}")
     client = None
