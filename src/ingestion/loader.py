@@ -1,3 +1,4 @@
+import hashlib
 import shutil
 import uuid
 from pathlib import Path
@@ -26,6 +27,11 @@ LANGUAGES_MAP = {
     "php": "php",
     "cs": "csharp",
 }
+
+
+def calculate_sha256(content: str) -> str:
+    """Computes a deterministic hash of the file text content."""
+    return hashlib.sha256(content.encode("utf-8", errors="ignore")).hexdigest()
 
 
 def is_local_path(target: str) -> bool:
@@ -167,6 +173,7 @@ def read_files(root_dir: Path, is_git: bool = True) -> list[dict[str, str]]:
                     "file_path": relative_str,
                     "content": content,
                     "language": lang,
+                    "sha256": calculate_sha256(content),
                 }
             )
 
