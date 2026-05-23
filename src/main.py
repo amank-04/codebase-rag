@@ -1,9 +1,14 @@
+import concurrent
+import concurrent.futures
+import multiprocessing
 import sys
 import time
+from itertools import islice
 
 from src.core.logger import get_logger
 from src.core.metrics import ACTIVE_INGESTION_TASKS, INGESTION_DURATION, PIPELINE_ERRORS
 from src.generation.llm import stream_rag_response
+from src.ingestion.diff_engine import IngestionDiffEngine
 from src.ingestion.embedder import encode_dual_vectors
 from src.ingestion.indexer import add_points_to_db, retrieve_hybrid
 from src.ingestion.loader import get_username_repo, repo_loader
@@ -11,6 +16,28 @@ from src.parsers.parser import GlobalParser
 from src.utils.postprocess import consolidate_results
 
 logger = get_logger(__name__)
+
+
+def chunked_iterable(iterable, size):
+    """Yield successive n-sized chunks from an iterable."""
+    it = iter(iterable)
+    while True:
+        chunk = list(islice(it, size))
+        if not chunk:
+            break
+        yield chunk
+
+
+def _parse_single_file(file_dict: dict) -> list[dict]:
+    """Top-level function for the multiprocessing pool to execute."""
+    # The GlobalParser must be instantiated inside the worker process
+    # because C-extensions (Tree-sitter) often cannot be pickled safely.
+    parser = GlobalParser()
+    content = file_dict.get("content") or ""
+    file_path = file_dict.get("file_path") or ""
+
+    parsed_chunks = parser.parse_file(file_path, content)
+    return [chunk.to_dict() for chunk in parsed_chunks]
 
 
 def add_new_repo(repo_url: str):
@@ -23,50 +50,92 @@ def add_new_repo(repo_url: str):
 
     try:
         repo_name = get_username_repo(repo_url)
-        files = repo_loader(repo_url)
+        all_incoming_files = repo_loader(repo_url)
 
-        parser = GlobalParser()
-        logger.info(f"⚙️ Parsing {len(files)} files for {repo_name}")
+        if not all_incoming_files:
+            log.warn("no files found to ingest")
 
+        diff_engine = IngestionDiffEngine()
+
+        # Calculate changes
+        files_to_process, paths_to_purge = diff_engine.compute_delta(
+            repo_name, all_incoming_files
+        )
+
+        log.info(
+            "diff_calculation_completed",
+            total_incoming=len(all_incoming_files),
+            to_process=len(files_to_process),
+            to_purge=len(paths_to_purge),
+        )
+
+        # Remove modified/deleted files
+        if paths_to_purge:
+            diff_engine.purge_file_vectors(repo_name, paths_to_purge)
+
+        # Exit if no changes found
+        if not files_to_process:
+            log.info("pipeline_bypassed_no_changes_detected")
+            return
+
+        # Concurrent AST Parsing
+        all_chunk_dicts = []
+        cpu_cores = max(1, multiprocessing.cpu_count() - 1)
+
+        with concurrent.futures.ProcessPoolExecutor(max_workers=cpu_cores) as executor:
+            results = executor.map(_parse_single_file, files_to_process)
+            for file_chunks in results:
+                if file_chunks:
+                    all_chunk_dicts.extend(file_chunks)
+
+        # Embedding & Hydrating Hashes
         points = []
-        for f in files:
-            content = f.get("content") or ""
-            file_path = f.get("file_path") or ""
+        BATCH_SIZE = 256
 
-            parsed = parser.parse_file(file_path, content)
+        # Map SHA-256 values with chunk file's state hash
+        sha_lookup = {f["file_path"]: f["sha256"] for f in files_to_process}
 
-            if not parsed:
-                continue
+        for chunk_batch in chunked_iterable(all_chunk_dicts, BATCH_SIZE):
+            embeddings = encode_dual_vectors(chunk_batch)
 
-            chunk_dicts = [chunk.to_dict() for chunk in parsed]
+            for chunk, embed in zip(chunk_batch, embeddings):
+                # Inject hash into metadata
+                chunk_metadata = chunk["metadata"]
+                chunk_metadata["sha256"] = sha_lookup.get(chunk["file_path"], "")
 
-            embeddings = encode_dual_vectors(chunk_dicts)
-
-            for chunk, embed in zip(parsed, embeddings):
                 points.append(
                     (
                         embed["dense_vector"],
                         embed["sparse_vector"],
                         {
-                            "id": chunk.chunk_id,
-                            "type": chunk.code_type,
-                            "name": chunk.name,
-                            "parent": chunk.parent,
-                            "file_path": chunk.file_path,
-                            "lang": chunk.language,
-                            "code": chunk.code,
-                            "metadata": chunk.metadata,
+                            "id": chunk["chunk_id"],
+                            "type": chunk["code_type"],
+                            "name": chunk["name"],
+                            "parent": chunk["parent"],
+                            "file_path": chunk["file_path"],
+                            "lang": chunk["language"],
+                            "code": chunk["code"],
+                            "metadata": chunk_metadata,
                             "repo_name": repo_name,
                         },
                     )
                 )
 
-            add_points_to_db(points)
+        # Concurrent Database Upload
+        UPLOAD_BATCH_SIZE = 100
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+            futures = [
+                executor.submit(add_points_to_db, b)
+                for b in chunked_iterable(points, UPLOAD_BATCH_SIZE)
+            ]
+            concurrent.futures.wait(futures)
+
         duration = time.perf_counter() - start_time
-        INGESTION_DURATION.labels(repo_name=repo_url, status="success").observe(
-            duration
+        log.info(
+            "ingestion_pipeline_completed",
+            duration_s=round(duration, 4),
+            vectors_inserted=len(points),
         )
-        log.info("ingestion_completed", duration=duration, total_chunks=len(points))
     except Exception as e:
         duration = time.perf_counter() - start_time
         PIPELINE_ERRORS.labels(module="ingestion", error_type=type(e).__name__).inc()
