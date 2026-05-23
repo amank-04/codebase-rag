@@ -1,4 +1,4 @@
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from tree_sitter import Node
 from tree_sitter_java import language
@@ -103,8 +103,8 @@ class JavaParser(BaseLangParser):
         entities: List[EntityPayload] = []
         captures = self.run_query("entities", tree)
 
-        def_nodes = []
-        name_map = {}
+        def_nodes: List[Node] = []
+        name_map: Dict[Node, Dict[str, Any]] = {}
 
         for capture_name, nodes in captures.items():
             for node in nodes:
