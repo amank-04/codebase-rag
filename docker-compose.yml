@@ -31,38 +31,78 @@ services:
   ollama-init:
     image: alpine/ollama:latest
     container_name: ollama-init
-    # tells the init container to route commands to our main server
+    # Route commands to main ollama server
     environment:
       - OLLAMA_HOST=ollama:11434
     depends_on:
       ollama:
         condition: service_healthy
-    # Pull the model, and once finished, stop container automatically
+    # Pull the model, stop container automatically when done
     command: pull qwen2.5-coder:3b
 
-  # --- Codebase RAG ---
-  app:
+  # --- Message Broker ---
+  redis:
+    image: redis:7-alpine
+    container_name: redis-broker
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # --- FastAPI Server ---
+  api:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: code-rag-app
+    container_name: codebase-api
     env_file:
       - .env
     ports:
-      - 8501:8501
-      - 8000:8000
+      - "8000:8000"
     depends_on:
       qdrant:
         condition: service_started
+      redis:
+        condition: service_healthy
       ollama-init:
-        # Wait for the INIT container to finish successfully
+        # Wait for model download to finish
         condition: service_completed_successfully
     environment:
       - QDRANT_URL=http://qdrant:6333
       - OLLAMA_MODEL=qwen2.5-coder:3b
       - OLLAMA_HOST=http://ollama:11434
-    stdin_open: true
-    tty: true
+      - REDIS_URL=redis://redis:6379/0
+    restart: unless-stopped
+    # Optional: Map local projects folder for ingestion without git
+    # volumes:
+    #   - /path/to/local/projects:/projects
+
+  # --- Celery Worker (Heavy Lifting) ---
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: codebase-worker
+    env_file:
+      - .env
+    # Starts Celery worker instead of Uvicorn web server
+    command: celery -A src.workers.celery_app worker --loglevel=info --concurrency=2
+    depends_on:
+      qdrant:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    environment:
+      - QDRANT_URL=http://qdrant:6333
+      - REDIS_URL=redis://redis:6379/0
+    restart: unless-stopped
+    # Optional: Match the API volume mapping if reading local paths
+    # volumes:
+    #   - /path/to/local/projects:/projects
 
 volumes:
   qdrant_data:
