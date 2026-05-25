@@ -1,10 +1,11 @@
 import json
 import os
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from celery.result import AsyncResult
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
-from src.api.models import ChatRequest, RepoIngestRequest, RepoStatusResponse
+from src.api.models import ChatRequest, RepoIngestRequest
 from src.core.logger import get_logger
 from src.generation.llm import stream_rag_response
 from src.ingestion.indexer import retrieve_hybrid
@@ -12,6 +13,8 @@ from src.ingestion.loader import get_username_repo
 from src.ingestion.rerank import CrossEncoderReranker
 from src.main import add_new_repo
 from src.utils.postprocess import consolidate_results
+from src.workers.celery import celery_app
+from src.workers.tasks import ingest_repository_task
 
 router = APIRouter()
 REPO_DB_FILE = "data/indexed_repos.json"
@@ -40,26 +43,42 @@ def _background_ingest_task(target: str, repo_name: str):
         logger.error(f"Background ingest failed for {repo_name}: {e}")
 
 
-@router.post("/v1/repos", response_model=RepoStatusResponse, status_code=202)
-async def ingest_repository(
-    request: RepoIngestRequest, background_tasks: BackgroundTasks
-):
-    """Triggers a background job to clone, parse, and index a codebase."""
+@router.post("/v1/repos", response_model=dict, status_code=202)
+async def ingest_repository(request: RepoIngestRequest):
+    """Dispatches the codebase ingestion job to the Celery worker queue."""
     repo_name = get_username_repo(request.target)
 
-    # Check if already indexed
     existing = get_indexed_repos()
     if any(r["name"] == repo_name for r in existing):
-        return RepoStatusResponse(
-            name=repo_name, target=request.target, status="already_indexed"
-        )
+        return {"name": repo_name, "status": "already_indexed"}
 
-    # Dispatch to background worker
-    background_tasks.add_task(_background_ingest_task, request.target, repo_name)
+    # Dispatch to Redis queue
+    task = ingest_repository_task.delay(request.target)
 
-    return RepoStatusResponse(
-        name=repo_name, target=request.target, status="indexing_started"
-    )
+    return {
+        "name": repo_name,
+        "target": request.target,
+        "status": "indexing_queued",
+        "task_id": task.id,
+    }
+
+
+@router.get("/v1/repos/task/{task_id}")
+async def get_task_status(task_id: str):
+    """Allows the frontend to poll the live status of the ingestion job."""
+    task_result = AsyncResult(task_id, app=celery_app)
+
+    response = {
+        "task_id": task_id,
+        "state": task_result.state,
+    }
+
+    if task_result.state == "PROCESSING":
+        response["meta"] = task_result.info
+    elif task_result.state == "FAILURE":
+        response["error"] = str(task_result.result)
+
+    return response
 
 
 @router.get("/v1/repos")
@@ -100,12 +119,12 @@ async def chat_with_codebase(request: ChatRequest):
     # Stream LLM Output
     async def llm_stream_generator():
         stream = stream_rag_response(
-            query=request.query, retrieved_payloads=consolidated
+            query=request.query, retrieved_payloads=final_context
         )
-        for chunk in stream:
+
+        async for chunk in stream:
             content = chunk.get("message", {}).get("content", "")
             if content:
-                # SSE format requires 'data: <payload>\n\n'
                 yield f"data: {json.dumps({'text': content})}\n\n"
 
         yield "data: [DONE]\n\n"
