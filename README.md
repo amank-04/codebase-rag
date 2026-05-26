@@ -1,114 +1,153 @@
-# Codebase RAG — Developer Knowledge Assistant
+# 🚀 Enterprise Codebase RAG
 
-> **Stop grepping, start querying.** A local-first, low-latency, and high-precision RAG engine built to help developers safely onboard, navigate unfamiliar codebases, and pinpoint the root cause of pipeline issues without reading massive files.
+A high-performance, local-first AIOps pipeline for chatting with your codebase.
 
----
+Unlike standard document RAGs, this engine uses **Tree-sitter AST parsing** to understand code structure (Classes, Functions, Endpoints) and features a stateful **Diff Engine** to guarantee lightning-fast updates. It is fully asynchronous, observable, and built for production.
 
-## 🚀 Key Architectural Strengths
+## ✨ Core Features
 
-* **AST-Native Parsing:** Uses **Tree-sitter** to parse language grammar into Abstract Syntax Trees, slicing code accurately at function/class boundaries rather than relying on arbitrary character splitting.
-* **Cost-Efficient Hybrid Search:** Blends semantic intent (**Nomic Dense Vectors**) and exact keyword matching (**BM42 Sparse Vectors**) directly inside **Qdrant**, ranked using Reciprocal Rank Fusion (RRF).
-* **Zero-Hallucination Guardrails:** Implements a strict, context-grounded prompt window with deterministic fallback rules. If the answer isn't in the codebase context, the LLM will explicitly decline to answer rather than inventing logic.
-* **Hybrid Intelligence Engine:** Features an intelligent provider chain that automatically shifts from a local instance to lightning-fast, ultra-low-cost cloud models depending on environment configurations.
-
----
-
-## 🛠️ The Fallback Chain & Cost Optimization
-
-To support developers on any hardware constraint, the system follows a hierarchical model tier routing. It uses the most cost-efficient, code-focused model available based on your `.env` keys:
-
-$$\text{Claude 3.5 Haiku} \rightarrow \text{Gemini 1.5 Flash} \rightarrow \text{GPT-4o Mini} \rightarrow \text{Ollama (Local Fallback: Qwen2.5-Coder:3b)}$$
-
-> 💡 **Low-Spec Hardware Note:** If you are running on a low-spec machine or lacking a dedicated GPU, running fully local inference on your CPU can cause major execution latency. We highly recommend adding a **Gemini** or **Claude** API key to your `.env` to offload inference to the cloud for a fraction of a cent per query while keeping your vector storage native and secure.
+* 🌳 **AST-Aware Chunking:** Intelligently parses Python, Java (Spring Boot), and JS/TS into logical code blocks.
+* 🎯 **Two-Stage Retrieval:** Lightning-fast Bi-Encoder (Qdrant) ➔ High-precision Cross-Encoder (BAAI BGE-Reranker).
+* 🔄 **Stateful Diff Engine:** SHA-256 hashing ensures only modified or new files are parsed/embedded on re-ingestion.
+* 🌊 **Async Streaming:** Server-Sent Events (SSE) for zero-blocking, ChatGPT-style token delivery.
+* 👷 **Distributed Queues:** Heavy AST parsing is offloaded to a Celery + Redis worker pool, keeping the FastAPI thread instantly responsive.
+* 📊 **Deep Observability:** Built-in Prometheus metrics (`/metrics`) and structured JSON logging (`structlog`).
+* 🧪 **Automated RAG Evaluation:** LLM-as-a-Judge suite to mathematically measure Context Precision and Faithfulness on every PR.
 
 ---
 
-## 🧰 Tech Stack
+## 🏗️ Architecture
 
-* **Package Manager:** `uv` (Ultra-fast Python project management)
-* **Parsing Engine:** Tree-sitter (Python, TypeScript, JavaScript, HTML, Markdown)
-* **Embeddings & Vector Database:** FastEmbed (CPU-optimized ONNX runtime) & Qdrant DB
-* **User Interface:** Streamlit (Streaming terminal context to a clean Web UI)
-* **Orchestration:** Docker Compose (Multi-stage builds, persistent volumes, automated init-containers)
+The system runs entirely via Docker Compose across 5 decoupled services:
 
----
-
-## 🗂️ AST Parser Language Support
-
-The pipeline features a modular routing architecture designed to handle distinct structural chunking strategies based on file types. While fallback mechanisms ingest any plaintext file, deep AST-level chunking is systematically enabled for the following languages:
-
-| Language | Supported Extensions | Parsing Strategy / Core | Status |
-| :--- | :--- | :--- | :--- |
-| **TypeScript** | `.ts`, `.tsx` | Tree-sitter AST (`TypeScriptParser`) | ✅ Production Ready |
-| **JavaScript** | `.js`, `.jsx` | Tree-sitter AST (`TypeScriptParser`) | ✅ Production Ready |
-| **HTML** | `.html` | DOM Component Extraction (`BeautifulSoup4`) | ✅ Production Ready |
-| **Markdown** | `.md` | Documentation Structural Chunking | ✅ Production Ready |
-| **Python** | `.py` | Bare Fallback (Raw Context Chunking) | 🧪 Planned AST Integration |
-
-### 🛠️ How to Add a New Language Parser
-The system is built to be easily extensible. To introduce an AST parser for a new language (e.g., Python, Go, Rust):
-
-1. **Register the Extension:** Add the file extension mapping to the `self.EXTENSION_MAP` dictionary inside `src/parsers/parser.py`.
-2. **Implement the Base Class:** Create your parser under `src/parsers/[language]/parser.py`, inheriting from `BaseLangParser` (found in `src/parsers/base.py`).
-3. **Define Tree-sitter Queries:** Author your structural S-expression queries (capturing definitions, names, blocks) in a `queries.py` file within your new parser directory.
-4. **Route the Parser:** Instantiate and link your new language parser inside the `GlobalParser.parse_file` routing layer.
+1. **API Server:** FastAPI (Async API, Metrics, Streaming).
+2. **Message Broker:** Redis (Task routing).
+3. **Worker Node:** Celery (AST Parsing, Diff Calculation, Embedding).
+4. **Vector Database:** Qdrant (Hybrid Search & Payload Indexing).
+5. **Local LLM:** Ollama (Fallback Generation).
 
 ---
 
-## ⚡ Quick Start (Zero-Touch Local Deployment)
+## ⚙️ Installation & Setup
 
-The entire stack is containerized. A dedicated `ollama-init` service acts as an automated setup step—waiting for the model server to become healthy, verifying or pulling the LLM file, and then yielding directly to your application container.
+### 1. Prerequisites
 
-### 1. Configure the Environment
+* [Docker & Docker Compose](https://docs.docker.com/compose/install/)
+* [uv](https://github.com/astral-sh/uv) (for local development/testing)
 
-Clone the repository and copy the example environment file:
+### 2. Environment Variables
 
-```bash
-cp .env.example .env
+Create a `.env` file in the root directory:
+
+```env
+# Vector DB & Broker
+QDRANT_URL=http://qdrant:6333
+REDIS_URL=redis://redis:6379/0
+
+# Cloud LLM Providers (Optional - Engine defaults to local Ollama if empty)
+OPENAI_API_KEY=sk-...
+ANTHROPIC_API_KEY=sk-...
+GOOGLE_API_KEY=AIza...
+
+# Local Fallback
+OLLAMA_HOST=http://ollama:11434
+OLLAMA_MODEL=qwen2.5-coder:3b
 
 ```
 
-*(Optional: Open `.env` and paste your cloud provider API keys to skip local CPU model inference).*
-
-### 2. Boot the Engine
-
-Run the Docker Compose orchestration to launch the Streamlit frontend, Qdrant database, and Ollama server:
+### 3. Spin Up the Cluster
 
 ```bash
-docker compose up --build
+docker compose up --build -d
 
 ```
 
-### 3. Open the UI
-
-Navigate to **`http://localhost:8501`** in your browser.
-
-* Paste any public Git URL into the sidebar to pull, parse, and embed the repository into Qdrant.
-* Ask direct questions about the codebase structure (e.g., *"Where are the Redux actions defined?"*, *"How does user authorization validate the JWT?"*).
+*Note: On the first boot, the `ollama-init` container will automatically download the LLM weights. This may take a few minutes depending on your connection.*
 
 ---
 
-## 📦 Directory Layout
+## 💻 API Usage
+
+Once running, the interactive Swagger documentation is available at: `http://localhost:8000/docs`.
+
+### 1. Ingest a Repository (Async Job)
+
+Submit a Git URL or mapped local directory. The API responds instantly with a task ID.
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/repos" \
+     -H "Content-Type: application/json" \
+     -d '{"target": "https://github.com/your-org/your-repo"}'
+
+# Returns: {"name": "repos/your-org/your-repo", "status": "indexing_queued", "task_id": "1234-abcd"}
+
+```
+
+### 2. Check Ingestion Status
+
+```bash
+curl "http://localhost:8000/api/v1/repos/task/1234-abcd"
+
+# Returns: {"task_id": "1234-abcd", "state": "PROCESSING", "meta": {"progress": "Cloning & Parsing..."}}
+
+```
+
+### 3. Chat with the Codebase (SSE Stream)
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/chat" \
+     -H "Content-Type: application/json" \
+     -d '{
+           "repo_name": "repos/your-org/your-repo", 
+           "query": "Where is the JWT token validated?"
+         }'
+
+```
+
+---
+
+## 📂 Project Structure
 
 ```text
+.
+├── docker-compose.yml       # Multi-container orchestration
+├── Dockerfile               # Unified image for API and Celery Worker
+├── pyproject.toml           # uv dependencies
 ├── src/
-│   ├── core/          # App configuration, Pydantic settings, and logging
-│   ├── generation/    # LLM token routing logic, prompt templates, and streaming clients
-│   ├── ingestion/     # Git repo loaders, vector indexers, and FastEmbed logic
-│   ├── parsers/       # Language-specific Tree-sitter AST extraction strategies
-│   ├── utils/         # Post-processing and context consolidation algorithms
-│   └── ui.py          # Streamlit UI implementation
-├── Dockerfile         # Multi-stage, lean runtime image configuration
-├── docker-compose.yml # Orchestration stack containing app, database, and init services
-└── pyproject.toml     # Pinpointed Python dependency definitions
+│   ├── api/                 # FastAPI routes, Pydantic models, server config
+│   ├── core/                # JSON structured logger, Prometheus metrics registry
+│   ├── evaluation/          # LLM-as-a-judge scoring logic
+│   ├── generation/          # Async LLM streaming (Claude/OpenAI/Ollama)
+│   ├── ingestion/           # Git loader, SHA-256 Diff Engine, Qdrant indexer
+│   ├── parsers/             # Tree-sitter AST parsers (Java, Python, JS/TS)
+│   ├── retrieval/           # Hybrid search + FastEmbed Cross-Encoder reranker
+│   └── workers/             # Celery app initialization and background tasks
+└── tests/
+    └── run_evals.py         # Automated regression test suite for the RAG Triad
 
 ```
 
 ---
 
-## 🤝 Contributing for Pipeline Maintenance
+## 🛠️ Development & Evaluation
 
-Want to help optimize the pipeline? We prioritize efficiency. Keep these design goals in mind:
+We use `uv` for lightning-fast dependency management.
 
-* Ensure all database calls utilize batch operations (e.g. unified scroll queries during sibling hydration loops) to avoid $N+1$ query issues across the network.
-* Keep dependencies lightweight; avoid pulling heavy framework libraries (`torch`, `transformers`) into the ingest layer—rely on FastEmbed's lean ONNX footprint.
+**Install local dependencies:**
+
+```bash
+uv sync
+
+```
+
+**Run the Automated Evaluation Suite:**
+Whenever you tweak chunk sizes, re-ranker thresholds, or AST parsing logic, run the test suite to mathematically prove your changes improved system accuracy:
+
+```bash
+python tests/run_evals.py
+
+```
+
+**View Metrics:**
+Prometheus metrics (TTFT, latency, indexing throughput) are exposed at:
+`http://localhost:8000/metrics`
