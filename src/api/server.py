@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import make_asgi_app
 
 from src.api.routes import router
+from src.api.webhooks import router as webhook_router
 from src.core.logger import get_logger, setup_logging
 from src.core.metrics import HTTP_REQUEST_DURATION
 
@@ -72,6 +73,7 @@ async def observability_middleware(request: Request, call_next):
 
 
 app.include_router(router, prefix="/api")
+app.include_router(webhook_router, prefix="/api")
 
 
 @app.get("/healthz")
