@@ -9,6 +9,7 @@ class Config(BaseSettings):
     anthropic_api_key: str | None = None
     google_api_key: str | None = None
     openai_api_key: str | None = None
+    github_webhook_secret: str | None = None
 
     # --- Local Fallback ---
     ollama_model: str = "qwen2.5-coder:3b"
