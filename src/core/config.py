@@ -4,6 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Config(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
     qdrant_api_key: str = ""
+    fastembed_cache_path: str = "./data/model_cache"
 
     # --- External Provider API Keys ---
     anthropic_api_key: str | None = None

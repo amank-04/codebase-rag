@@ -8,6 +8,7 @@ wheels/
 
 # Virtual environments
 .venv
+data/
 
 # db data
 .qdrant_storage
@@ -21,3 +22,4 @@ logs/*
 
 # repos
 repos
+

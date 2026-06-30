@@ -1,5 +1,5 @@
 import time
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Any
 
 from src.core.config import settings
 from src.core.logger import get_logger
@@ -11,7 +11,7 @@ logger = get_logger(__name__)
 
 async def stream_rag_response(
     query: str, retrieved_payloads: list[dict]
-) -> AsyncGenerator[dict, None]:
+) -> AsyncGenerator[dict[str, Any], None]:
     """
     Asynchronously routes the prompt through the provider priority chain.
     """

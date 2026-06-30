@@ -8,10 +8,30 @@ from src.core.logger import get_logger
 
 logger = get_logger(__name__)
 
-_dense_model = TextEmbedding(model_name="nomic-ai/nomic-embed-text-v1.5")
-_sparse_model = SparseTextEmbedding(
-    model_name="Qdrant/bm42-all-minilm-l6-v2-attentions"
-)
+_dense_model = None
+_sparse_model = None
+
+
+def get_dense_model() -> TextEmbedding:
+    global _dense_model
+    if _dense_model is None:
+        logger.info("loading_dense_embedding_model", model="nomic-ai/nomic-embed-text-v1.5")
+        _dense_model = TextEmbedding(
+            model_name="nomic-ai/nomic-embed-text-v1.5",
+            cache_dir=settings.fastembed_cache_path,
+        )
+    return _dense_model
+
+
+def get_sparse_model() -> SparseTextEmbedding:
+    global _sparse_model
+    if _sparse_model is None:
+        logger.info("loading_sparse_embedding_model", model="Qdrant/bm42-all-minilm-l6-v2-attentions")
+        _sparse_model = SparseTextEmbedding(
+            model_name="Qdrant/bm42-all-minilm-l6-v2-attentions",
+            cache_dir=settings.fastembed_cache_path,
+        )
+    return _sparse_model
 
 
 def _encode_and_truncate(texts: list[str], prefix: str) -> np.ndarray:
@@ -19,7 +39,7 @@ def _encode_and_truncate(texts: list[str], prefix: str) -> np.ndarray:
 
     # FastEmbed yields generators, so we list() it
     embeddings = np.array(
-        list(_dense_model.embed(prefixed_texts, batch_size=settings.embed_batch_size))
+        list(get_dense_model().embed(prefixed_texts, batch_size=settings.embed_batch_size))
     )
 
     if hasattr(settings, "embed_dim") and settings.embed_dim < 768:
@@ -76,7 +96,7 @@ def encode_dual_vectors(chunks: list[dict]) -> list[dict]:
 
     # sparse vectors (BM42)
     sparse_embeddings = list(
-        _sparse_model.embed(texts, batch_size=settings.embed_batch_size)
+        get_sparse_model().embed(texts, batch_size=settings.embed_batch_size)
     )
 
     # combine both embeds
@@ -99,7 +119,7 @@ def encode_hybrid_query(query: str) -> dict:
     """Encodes the query into both formats."""
     dense_query = _encode_and_truncate([query], prefix="search_query: ")
 
-    sparse_query = list(_sparse_model.query_embed([query]))
+    sparse_query = list(get_sparse_model().query_embed([query]))
 
     return {
         "dense": dense_query[0].tolist(),

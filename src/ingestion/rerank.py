@@ -3,6 +3,7 @@ import time
 
 from fastembed.rerank.cross_encoder import TextCrossEncoder
 
+from src.core.config import settings
 from src.core.logger import get_logger
 
 logger = get_logger(__name__)
@@ -31,7 +32,10 @@ class CrossEncoderReranker:
         if not hasattr(self, "model"):
             model_name = "BAAI/bge-reranker-base"
             logger.info("loading_reranker_model", model=model_name)
-            self.model = TextCrossEncoder(model_name=model_name)
+            from src.core.config import settings
+            self.model = TextCrossEncoder(
+                model_name=model_name, cache_dir=settings.fastembed_cache_path
+            )
 
     def rerank(
         self,
@@ -57,7 +61,7 @@ class CrossEncoderReranker:
         # Convert logits to probabilities and zip with the original docs
         scored_docs = []
         for raw_score, doc in zip(raw_scores, retrieved_docs):
-            confidence = sigmoid(float(raw_score))
+            confidence = sigmoid(raw_score)
             scored_docs.append((confidence, doc))
 
         # Sort by the confidence score (highest first)

@@ -76,6 +76,9 @@ services:
       - OLLAMA_MODEL=qwen2.5-coder:3b
       - OLLAMA_HOST=http://ollama:11434
       - REDIS_URL=redis://redis:6379/0
+      - FASTEMBED_CACHE_PATH=/app/data/model_cache
+    volumes:
+      - ./data:/app/data
     restart: unless-stopped
     # Optional: Map local projects folder for ingestion without git
     # volumes:
