@@ -14,14 +14,12 @@ logger = get_logger(__name__)
 
 def setup_qdrant_indices(client, collection_name: str):
     """Creates B-Tree indices on metadata fields for instantaneous filtering."""
-    # Index the repository name for fast tenant isolation
     client.create_payload_index(
         collection_name=collection_name,
         field_name="repo_name",
         field_schema=models.PayloadSchemaType.KEYWORD,
     )
 
-    # Index the file path for fast diff engine purges
     client.create_payload_index(
         collection_name=collection_name,
         field_name="file_path",
@@ -29,16 +27,17 @@ def setup_qdrant_indices(client, collection_name: str):
     )
 
 
+def get_qdrant_client() -> QdrantClient:
+    """Returns a Qdrant client in embedded/local mode."""
+    return QdrantClient(path=settings.qdrant_path)
+
+
 # Reusing the client connection is critical for performance
 try:
-    client = QdrantClient(
-        url=settings.qdrant_url,
-        api_key=settings.qdrant_api_key,
-        check_compatibility=False,
-    )
+    client = get_qdrant_client()
     setup_qdrant_indices(client, COLLECTION_NAME)
 except Exception as e:
-    logger.error(f"🚨 Failed to connect to Qdrant client: {e}")
+    logger.error(f"Failed to initialize Qdrant client: {e}")
     client = None
 
 
@@ -49,7 +48,7 @@ def setup_collection(client: QdrantClient, collection_name: str = COLLECTION_NAM
     try:
         if not client.collection_exists(collection_name):
             logger.info(
-                f"🛠️ Collection '{collection_name}' not found. Creating new Hybrid collection..."
+                f"Collection '{collection_name}' not found. Creating new Hybrid collection..."
             )
 
             # Using Matryoshka truncation in Config, default to 768 for Nomic
@@ -69,9 +68,9 @@ def setup_collection(client: QdrantClient, collection_name: str = COLLECTION_NAM
                     "sparse_vector": models.SparseVectorParams()
                 },
             )
-            logger.info("✅ Hybrid Collection created successfully.")
+            logger.info("Hybrid Collection created successfully.")
     except Exception as e:
-        logger.error(f"❌ Failed to setup Qdrant collection: {e}")
+        logger.error(f"Failed to setup Qdrant collection: {e}")
         raise  # Stop execution when database schema creation failed
 
 
@@ -83,11 +82,11 @@ def add_points_to_db(
     Upserts chunks using Qdrant's Hybrid Vectors architecture with safe error handling.
     """
     if not points:
-        logger.warning("⚠️ No points provided to insert into Qdrant. Skipping.")
+        logger.warning("No points provided to insert into Qdrant. Skipping.")
         return
 
     if not client:
-        logger.error("🚨 Qdrant client is not initialized. Cannot upload points.")
+        logger.error("Qdrant client is not initialized. Cannot upload points.")
         return
 
     # Ensure DB exists before uploading
@@ -110,14 +109,14 @@ def add_points_to_db(
             for dense_embed, sparse_embed, data in points
         ]
 
-        logger.info(f"💾 Upserting {len(records)} points to Qdrant...")
+        logger.info(f"Upserting {len(records)} points to Qdrant...")
         client.upload_points(
             collection_name=COLLECTION_NAME, points=records, batch_size=batch_size
         )
-        logger.info("✅ Successfully upserted points to Qdrant.")
+        logger.info("Successfully upserted points to Qdrant.")
 
     except Exception as e:
-        logger.error(f"❌ Error while uploading points to Qdrant: {e}")
+        logger.error(f"Error while uploading points to Qdrant: {e}")
 
 
 def retrieve_hybrid(
@@ -127,7 +126,7 @@ def retrieve_hybrid(
     Executes Native Hybrid Search with robust exception handling.
     """
     if not client:
-        logger.error("🚨 Qdrant client not initialized. Returning empty results.")
+        logger.error("Qdrant client not initialized. Returning empty results.")
         return []
 
     try:
@@ -183,7 +182,7 @@ def retrieve_hybrid(
                 sibling_ts_path = file_path.replace(".html", ".ts")
 
                 if sibling_ts_path not in seen_files:
-                    logger.info(f"💧 Hydrating missing sibling: {sibling_ts_path}")
+                    logger.info(f"Hydrating missing sibling: {sibling_ts_path}")
 
                     missing_siblings.append(sibling_ts_path)
                     seen_files.add(sibling_ts_path)
@@ -219,5 +218,5 @@ def retrieve_hybrid(
         return hydrated_results
 
     except Exception as e:
-        logger.error(f"❌ Error during Qdrant hybrid retrieval: {e}")
+        logger.error(f"Error during Qdrant hybrid retrieval: {e}")
         return []

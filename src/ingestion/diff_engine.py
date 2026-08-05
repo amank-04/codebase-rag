@@ -8,10 +8,8 @@ logger = get_logger(__name__)
 
 
 class IngestionDiffEngine:
-    def __init__(self, collection_name: str = "codebase_rag"):
-        self.client = QdrantClient(
-            url=settings.qdrant_url, api_key=settings.qdrant_api_key
-        )
+    def __init__(self, collection_name: str = "codebase"):
+        self.client = QdrantClient(path=settings.qdrant_path)
         self.collection_name = collection_name
 
     def get_indexed_file_states(self, repo_name: str) -> dict[str, str]:
@@ -79,14 +77,14 @@ class IngestionDiffEngine:
                 files_to_process.append(file_info)
             elif existing_states[path] != current_hash:
                 # Modified file replace with changes
-                logger.info("file_modification_detected", file_path=path)
+                logger.info(f"File modification detected: {path}")
                 paths_to_purge.append(path)
                 files_to_process.append(file_info)
 
         # Deleted files
         for path in existing_states.keys():
             if path not in incoming_paths:
-                logger.info("file_deletion_detected", file_path=path)
+                logger.info(f"File deletion detected: {path}")
                 paths_to_purge.append(path)
 
         return files_to_process, paths_to_purge
@@ -96,7 +94,7 @@ class IngestionDiffEngine:
         if not file_paths:
             return
 
-        logger.info("purging_stale_vectors", count=len(file_paths))
+        logger.info(f"Purging stale vectors, count={len(file_paths)}")
         self.client.delete(
             collection_name=self.collection_name,
             points_selector=models.Filter(

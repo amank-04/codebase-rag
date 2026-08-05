@@ -1,9 +1,9 @@
 # src/parsers/parser.py
 import uuid
 from pathlib import Path
+import logging
 
 from src.core.config import settings
-from src.core.logger import get_logger
 from src.parsers.java.parser import JavaParser
 from src.parsers.models import ParsedChunk
 from src.parsers.python.parser import PythonParser

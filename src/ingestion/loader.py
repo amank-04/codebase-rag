@@ -6,13 +6,13 @@ from pathlib import Path
 import git
 from git.exc import GitCommandError, InvalidGitRepositoryError
 
-from src.core.logger import get_logger
+import logging
 from src.utils.loader_helper import EXCLUDED_DIRS, EXCLUDED_FILES, UNIVERSAL_IGNORE_EXTS
 
 MAX_FILE_SIZE_MB = 1.5
 PULL_UPDATES: bool = False  # enable the pull logic
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 LANGUAGES_MAP = {
     "py": "python",

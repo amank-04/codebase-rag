@@ -4,9 +4,9 @@ import time
 from fastembed.rerank.cross_encoder import TextCrossEncoder
 
 from src.core.config import settings
-from src.core.logger import get_logger
+import logging
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 def sigmoid(x: float) -> float:

@@ -4,9 +4,9 @@ import numpy as np
 from fastembed import SparseTextEmbedding, TextEmbedding
 
 from src.core.config import settings
-from src.core.logger import get_logger
+import logging
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 _dense_model = None
 _sparse_model = None

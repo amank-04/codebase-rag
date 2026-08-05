@@ -1,6 +1,6 @@
 [project]
 name = "code-rag"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local-first codebase RAG engine using Hybrid Search and AST chunking"
 readme = "README.md"
 requires-python = "==3.12.*"
@@ -19,7 +19,6 @@ dependencies = [
     # Utilities & Config
     "gitpython>=3.1.49",
     "pydantic-settings>=2.14.1",
-    "streamlit>=1.57.0",
     "openai>=2.37.0",
     "anthropic>=0.102.0",
     "google-generativeai>=0.8.6",
@@ -27,8 +26,4 @@ dependencies = [
     "tree-sitter-java==0.23.2",
     "fastapi>=0.136.1",
     "uvicorn>=0.47.0",
-    "structlog>=25.5.0",
-    "prometheus-client>=0.25.0",
-    "celery>=5.6.3",
-    "redis>=7.4.0",
 ]
