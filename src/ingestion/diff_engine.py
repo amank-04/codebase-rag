@@ -1,10 +1,11 @@
+import logging
+
 from qdrant_client import QdrantClient
 from qdrant_client.http import models
 
 from src.core.config import settings
-from src.core.logger import get_logger
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class IngestionDiffEngine:
@@ -13,14 +14,10 @@ class IngestionDiffEngine:
         self.collection_name = collection_name
 
     def get_indexed_file_states(self, repo_name: str) -> dict[str, str]:
-        """
-        Scrolls through Qdrant to reconstruct a map of {file_path: sha256_hash}
-        currently sitting in the vector database for a specific repository.
-        """
+        """Returns {file_path: sha256} for all chunks of a repo in Qdrant."""
         file_hashes = {}
         offset = None
 
-        # Paginate through Qdrant payloads matching repo_name
         while True:
             records, offset = self.client.scroll(
                 collection_name=self.collection_name,
@@ -37,14 +34,11 @@ class IngestionDiffEngine:
             )
 
             for record in records:
-                payload = record.payload
-                if payload and "file_path" in payload:
-                    f_path = payload["file_path"]
-
-                    # Extract hash from chunk
-                    sha = payload.get("metadata", {}).get("sha256", "")
-                    if sha:
-                        file_hashes[f_path] = sha
+                payload = record.payload or {}
+                f_path = payload.get("file_path")
+                sha = payload.get("metadata", {}).get("sha256", "")
+                if f_path and sha:
+                    file_hashes[f_path] = sha
 
             if offset is None:
                 break
@@ -54,47 +48,37 @@ class IngestionDiffEngine:
     def compute_delta(
         self, repo_name: str, incoming_files: list[dict]
     ) -> tuple[list[dict], list[str]]:
-        """
-        Compares incoming file structures against existing Qdrant records.
-        Returns:
-          - files_to_process: Files that are completely new or modified.
-          - paths_to_purge: File paths whose old vectors must be wiped out of Qdrant.
-        """
-        existing_states = self.get_indexed_file_states(repo_name)
+        """Compares incoming files against indexed state. Returns (to_process, to_purge)."""
+        existing = self.get_indexed_file_states(repo_name)
 
-        files_to_process = []
-        paths_to_purge = []
+        to_process = []
+        to_purge = []
         incoming_paths = set()
 
-        # New or Modified files
         for file_info in incoming_files:
             path = file_info["file_path"]
             incoming_paths.add(path)
-            current_hash = file_info["sha256"]
 
-            if path not in existing_states:
-                # New file
-                files_to_process.append(file_info)
-            elif existing_states[path] != current_hash:
-                # Modified file replace with changes
-                logger.info(f"File modification detected: {path}")
-                paths_to_purge.append(path)
-                files_to_process.append(file_info)
+            if path not in existing:
+                to_process.append(file_info)
+            elif existing[path] != file_info["sha256"]:
+                logger.info(f"Modified: {path}")
+                to_purge.append(path)
+                to_process.append(file_info)
 
-        # Deleted files
-        for path in existing_states.keys():
+        for path in existing:
             if path not in incoming_paths:
-                logger.info(f"File deletion detected: {path}")
-                paths_to_purge.append(path)
+                logger.info(f"Deleted: {path}")
+                to_purge.append(path)
 
-        return files_to_process, paths_to_purge
+        return to_process, to_purge
 
     def purge_file_vectors(self, repo_name: str, file_paths: list[str]):
-        """Surgically deletes vector nodes associated with given file paths."""
+        """Deletes all vector points for the given file paths."""
         if not file_paths:
             return
 
-        logger.info(f"Purging stale vectors, count={len(file_paths)}")
+        logger.info(f"Purging {len(file_paths)} stale file(s)")
         self.client.delete(
             collection_name=self.collection_name,
             points_selector=models.Filter(

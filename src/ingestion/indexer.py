@@ -1,136 +1,101 @@
 import uuid
-from typing import Any, Dict, List, Tuple
+import logging
 
 from qdrant_client import QdrantClient, models
 
 from src.core.config import settings
-from src.core.logger import get_logger
 from src.ingestion.embedder import encode_hybrid_query
 
 COLLECTION_NAME = "codebase"
-
-logger = get_logger(__name__)
-
-
-def setup_qdrant_indices(client, collection_name: str):
-    """Creates B-Tree indices on metadata fields for instantaneous filtering."""
-    client.create_payload_index(
-        collection_name=collection_name,
-        field_name="repo_name",
-        field_schema=models.PayloadSchemaType.KEYWORD,
-    )
-
-    client.create_payload_index(
-        collection_name=collection_name,
-        field_name="file_path",
-        field_schema=models.PayloadSchemaType.KEYWORD,
-    )
+logger = logging.getLogger(__name__)
 
 
-def get_qdrant_client() -> QdrantClient:
-    """Returns a Qdrant client in embedded/local mode."""
-    return QdrantClient(path=settings.qdrant_path)
-
-
-# Reusing the client connection is critical for performance
-try:
-    client = get_qdrant_client()
-    setup_qdrant_indices(client, COLLECTION_NAME)
-except Exception as e:
-    logger.error(f"Failed to initialize Qdrant client: {e}")
-    client = None
-
-
-def setup_collection(client: QdrantClient, collection_name: str = COLLECTION_NAME):
-    """
-    Checks if the collection exists. If not, creates it safely.
-    """
+def _get_client() -> QdrantClient | None:
+    """Initializes a Qdrant client in embedded/local mode."""
     try:
-        if not client.collection_exists(collection_name):
-            logger.info(
-                f"Collection '{collection_name}' not found. Creating new Hybrid collection..."
+        client = QdrantClient(path=settings.qdrant_path)
+        for field in ("repo_name", "file_path"):
+            client.create_payload_index(
+                collection_name=COLLECTION_NAME,
+                field_name=field,
+                field_schema=models.PayloadSchemaType.KEYWORD,
             )
-
-            # Using Matryoshka truncation in Config, default to 768 for Nomic
-            dense_dim = settings.embed_dim if hasattr(settings, "embed_dim") else 768
-
-            client.create_collection(
-                collection_name=collection_name,
-                vectors_config={
-                    # Dense Vector
-                    "dense_vector": models.VectorParams(
-                        size=dense_dim,
-                        distance=models.Distance.COSINE,
-                    )
-                },
-                sparse_vectors_config={
-                    # BM42 Sparse Vector
-                    "sparse_vector": models.SparseVectorParams()
-                },
-            )
-            logger.info("Hybrid Collection created successfully.")
+        return client
     except Exception as e:
-        logger.error(f"Failed to setup Qdrant collection: {e}")
-        raise  # Stop execution when database schema creation failed
+        logger.error(f"Failed to initialize Qdrant client: {e}")
+        return None
+
+
+client = _get_client()
+
+
+def _ensure_collection():
+    """Creates the hybrid collection if it does not exist."""
+    if not client or client.collection_exists(COLLECTION_NAME):
+        return
+
+    logger.info(f"Creating collection '{COLLECTION_NAME}'")
+    client.create_collection(
+        collection_name=COLLECTION_NAME,
+        vectors_config={
+            "dense_vector": models.VectorParams(
+                size=settings.embed_dim,
+                distance=models.Distance.COSINE,
+            )
+        },
+        sparse_vectors_config={
+            "sparse_vector": models.SparseVectorParams()
+        },
+    )
 
 
 def add_points_to_db(
-    points: List[Tuple[List[float], Dict[str, List[float]], Dict[str, Any]]],
+    points: list[tuple[list[float], dict, dict]],
     batch_size: int = 64,
 ) -> None:
-    """
-    Upserts chunks using Qdrant's Hybrid Vectors architecture with safe error handling.
-    """
+    """Upserts hybrid vector points into Qdrant."""
     if not points:
-        logger.warning("No points provided to insert into Qdrant. Skipping.")
         return
-
     if not client:
-        logger.error("Qdrant client is not initialized. Cannot upload points.")
+        logger.error("Qdrant client not initialized")
         return
 
-    # Ensure DB exists before uploading
-    setup_collection(client=client, collection_name=COLLECTION_NAME)
+    _ensure_collection()
 
     try:
         records = [
             models.PointStruct(
-                # Fallback to uuid4 only if it's somehow missing.
                 id=data.get("id", uuid.uuid4().hex),
                 vector={
-                    "dense_vector": dense_embed,
+                    "dense_vector": dense,
                     "sparse_vector": models.SparseVector(
-                        indices=[int(idx) for idx in sparse_embed["indices"]],
-                        values=sparse_embed["values"],
+                        indices=[int(i) for i in sparse["indices"]],
+                        values=sparse["values"],
                     ),
                 },
                 payload=data,
             )
-            for dense_embed, sparse_embed, data in points
+            for dense, sparse, data in points
         ]
 
-        logger.info(f"Upserting {len(records)} points to Qdrant...")
+        logger.info(f"Upserting {len(records)} points")
         client.upload_points(
             collection_name=COLLECTION_NAME, points=records, batch_size=batch_size
         )
-        logger.info("Successfully upserted points to Qdrant.")
-
     except Exception as e:
-        logger.error(f"Error while uploading points to Qdrant: {e}")
+        logger.error(f"Failed to upload points: {e}")
 
 
 def retrieve_hybrid(
     query: str, repo_name: str, limit: int = 5
 ) -> list[models.ScoredPoint]:
-    """
-    Executes Native Hybrid Search with robust exception handling.
-    """
+    """Executes hybrid search (dense + sparse RRF fusion) with Angular sibling hydration."""
     if not client:
-        logger.error("Qdrant client not initialized. Returning empty results.")
+        logger.error("Qdrant client not initialized")
         return []
 
     try:
-        query_vectors = encode_hybrid_query(query)
+        vectors = encode_hybrid_query(query)
 
         repo_filter = models.Filter(
             must=[
@@ -140,20 +105,19 @@ def retrieve_hybrid(
             ]
         )
 
-        # base hybrid search
         results = client.query_points(
             collection_name=COLLECTION_NAME,
             prefetch=[
                 models.Prefetch(
-                    query=query_vectors["dense"],
+                    query=vectors["dense"],
                     using="dense_vector",
                     filter=repo_filter,
                     limit=limit * 2,
                 ),
                 models.Prefetch(
                     query=models.SparseVector(
-                        indices=query_vectors["sparse"]["indices"],
-                        values=query_vectors["sparse"]["values"],
+                        indices=vectors["sparse"]["indices"],
+                        values=vectors["sparse"]["values"],
                     ),
                     using="sparse_vector",
                     filter=repo_filter,
@@ -165,58 +129,58 @@ def retrieve_hybrid(
             with_payload=True,
         ).points
 
-        # component hydration strategy
-        hydrated_results: list[models.ScoredPoint] = []
-        seen_files = set()
-
-        missing_siblings = []
-        for res in results:
-            payload = res.payload or {}
-            file_path = payload.get("file_path", "")
-
-            hydrated_results.append(res)
-            seen_files.add(file_path)
-
-            # hydration for Angular templates
-            if file_path.endswith(".component.html"):
-                sibling_ts_path = file_path.replace(".html", ".ts")
-
-                if sibling_ts_path not in seen_files:
-                    logger.info(f"Hydrating missing sibling: {sibling_ts_path}")
-
-                    missing_siblings.append(sibling_ts_path)
-                    seen_files.add(sibling_ts_path)
-
-        if missing_siblings:
-            sibling_records, _ = client.scroll(
-                collection_name=COLLECTION_NAME,
-                scroll_filter=models.Filter(
-                    must=[
-                        models.FieldCondition(
-                            key="repo_name", match=models.MatchValue(value=repo_name)
-                        ),
-                        models.FieldCondition(
-                            key="file_path", match=models.MatchAny(any=missing_siblings)
-                        ),  # Single batch query!
-                    ]
-                ),
-                limit=len(missing_siblings),
-                with_payload=True,
-            )
-
-            # type-casting
-            for record in sibling_records:
-                hydrated_point = models.ScoredPoint(
-                    id=record.id,
-                    version=0,
-                    score=res.score,
-                    payload=record.payload,
-                    vector=None,
-                )
-                hydrated_results.append(hydrated_point)
-
-        return hydrated_results
+        return _hydrate_angular_siblings(results, repo_name)
 
     except Exception as e:
-        logger.error(f"Error during Qdrant hybrid retrieval: {e}")
+        logger.error(f"Hybrid retrieval failed: {e}")
         return []
+
+
+def _hydrate_angular_siblings(
+    results: list[models.ScoredPoint], repo_name: str
+) -> list[models.ScoredPoint]:
+    """Fetches companion .ts files for any .component.html results."""
+    hydrated = list(results)
+    seen_files = set()
+    missing_siblings = []
+
+    for res in results:
+        file_path = (res.payload or {}).get("file_path", "")
+        seen_files.add(file_path)
+
+        if file_path.endswith(".component.html"):
+            sibling = file_path.replace(".html", ".ts")
+            if sibling not in seen_files:
+                missing_siblings.append(sibling)
+                seen_files.add(sibling)
+
+    if not missing_siblings or not client:
+        return hydrated
+
+    sibling_records, _ = client.scroll(
+        collection_name=COLLECTION_NAME,
+        scroll_filter=models.Filter(
+            must=[
+                models.FieldCondition(
+                    key="repo_name", match=models.MatchValue(value=repo_name)
+                ),
+                models.FieldCondition(
+                    key="file_path", match=models.MatchAny(any=missing_siblings)
+                ),
+            ]
+        ),
+        limit=len(missing_siblings),
+        with_payload=True,
+    )
+
+    last_score = results[-1].score if results else 0.0
+    for record in sibling_records:
+        hydrated.append(models.ScoredPoint(
+            id=record.id,
+            version=0,
+            score=last_score,
+            payload=record.payload,
+            vector=None,
+        ))
+
+    return hydrated
