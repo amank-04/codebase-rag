@@ -1,171 +1,223 @@
-# 🚀 Codebase RAG
+# Codebase RAG
 
-A high-performance, local-first AIOps pipeline for chatting with your codebase.
+Local-first RAG engine for chatting with any codebase. Uses **Tree-sitter AST parsing** for structure-aware chunking and **Qdrant hybrid search** (dense + sparse vectors) for retrieval.
 
-Unlike standard document RAGs, this engine uses **Tree-sitter AST parsing** to understand code structure (Classes, Functions, Endpoints) and features a stateful **Diff Engine** to guarantee lightning-fast updates. It is fully asynchronous, observable, and built for production with automated CI/CD synchronization.
+No Docker, no Redis, no Celery. Single Python process. Embedded vector database.
 
-## ✨ Core Features
+## Features
 
-* 🌳 **AST-Aware Chunking:** Intelligently parses Python, Java (Spring Boot), and JS/TS into logical code blocks.
-* 🎯 **Two-Stage Retrieval:** Lightning-fast Bi-Encoder (Qdrant) ➔ High-precision Cross-Encoder (BAAI BGE-Reranker).
-* 🔄 **Stateful Diff Engine:** SHA-256 hashing ensures only modified or new files are parsed/embedded on re-ingestion.
-* 🌊 **Async Streaming:** Server-Sent Events (SSE) for zero-blocking, ChatGPT-style token delivery.
-* 👷 **Distributed Queues:** Heavy AST parsing is offloaded to a Celery + Redis worker pool, keeping the FastAPI thread instantly responsive.
-* 🤖 **Zero-Touch CI/CD:** Secure GitHub Webhook integration automatically syncs your vector database whenever a PR is merged.
-* 📊 **Deep Observability:** Built-in Prometheus metrics (`/metrics`) and structured JSON logging (`structlog`).
-* 🧪 **Automated RAG Evaluation:** LLM-as-a-Judge suite to mathematically measure Context Precision and Faithfulness on every pipeline change.
+- **AST-Aware Chunking** — Tree-sitter parses Python, Java, TypeScript/JavaScript into functions, classes, methods (not arbitrary text splits)
+- **Hybrid Search** — Nomic dense embeddings + BM42 sparse vectors with RRF fusion
+- **Diff Engine** — SHA-256 file hashing. Only new/modified files get re-parsed and re-embedded on subsequent runs
+- **Multi-Provider LLM** — Priority chain: Claude → Gemini → OpenAI → Ollama (local fallback)
+- **Streaming** — Async token streaming via FastAPI SSE
+- **Cross-Encoder Reranker** — Optional BAAI/bge-reranker-base for precision filtering
 
----
+## Tech Stack
 
-## 🏗️ Architecture
+| Layer | Technology |
+|-------|-----------|
+| Parsing | Tree-sitter (Python, TypeScript, Java grammars) |
+| Dense Embeddings | Nomic `nomic-embed-text-v1.5` via FastEmbed (CPU) |
+| Sparse Embeddings | Qdrant `bm42-all-minilm-l6-v2-attentions` via FastEmbed |
+| Vector DB | Qdrant Embedded (local storage, no Docker) |
+| API | FastAPI + Uvicorn |
+| LLM | Anthropic / Google / OpenAI / Ollama |
+| Git | GitPython |
 
-The system runs entirely via Docker Compose across 5 decoupled services:
-
-1. **API Server:** FastAPI (Async API, Webhooks, Metrics, Streaming).
-2. **Message Broker:** Redis (Task routing).
-3. **Worker Node:** Celery (AST Parsing, Diff Calculation, Embedding).
-4. **Vector Database:** Qdrant (Hybrid Search & Payload Indexing).
-5. **Local LLM:** Ollama (Fallback Generation).
-
----
-
-## ⚙️ Installation & Setup
-
-### 1. Prerequisites
-
-* [Docker & Docker Compose](https://docs.docker.com/compose/install/)
-* [uv](https://github.com/astral-sh/uv) (for local development/testing)
-
-### 2. Environment Variables
-
-Create a `.env` file in the root directory:
-
-```env
-# Infrastructure
-QDRANT_URL=http://qdrant:6333
-REDIS_URL=redis://redis:6379/0
-
-# Security
-GITHUB_WEBHOOK_SECRET=your_super_secret_hmac_string_here
-
-# Cloud LLM Providers (Optional - Engine defaults to local Ollama if empty)
-OPENAI_API_KEY=sk-...
-ANTHROPIC_API_KEY=sk-...
-GOOGLE_API_KEY=AIza...
-
-# Local Fallback
-OLLAMA_HOST=http://ollama:11434
-OLLAMA_MODEL=qwen2.5-coder:3b
+## Project Structure
 
 ```
+src/
+├── api/
+│   ├── models.py          # Request models
+│   ├── routes.py           # REST endpoints
+│   └── server.py           # FastAPI app
+├── core/
+│   ├── config.py           # Pydantic settings (.env)
+│   └── logger.py           # Logging setup
+├── generation/
+│   ├── llm.py              # Multi-provider LLM streaming
+│   └── prompt.py           # System prompt template
+├── ingestion/
+│   ├── diff_engine.py      # SHA-256 delta detection
+│   ├── embedder.py         # Dense + sparse encoding
+│   ├── indexer.py          # Qdrant upsert + hybrid search
+│   ├── loader.py           # Git clone / local file reading
+│   └── rerank.py           # Cross-encoder reranker
+├── parsers/
+│   ├── base.py             # Abstract parser + Tree-sitter base
+│   ├── models.py           # ParsedChunk dataclass
+│   ├── parser.py           # GlobalParser (routes by extension)
+│   ├── python/             # Python grammar + queries
+│   ├── typescript/         # TS/JS grammar + queries
+│   └── java/               # Java grammar + queries
+├── utils/
+│   ├── loader_helper.py    # Excluded dirs/files/extensions
+│   └── postprocess.py      # Score filtering + per-file merging
+└── main.py                 # CLI pipeline entry point
+```
 
-### 3. Spin Up the Cluster
+## Setup
+
+### Prerequisites
+
+- Python 3.12
+- [uv](https://github.com/astral-sh/uv) (recommended) or pip
+- Ollama running locally (if no cloud API keys)
+
+### Install
 
 ```bash
-docker compose up --build -d
+git clone <repo-url>
+cd codebase-rag
 
-```
-
-*Note: On the first boot, the `ollama-init` container will automatically download the LLM weights. This may take a few minutes depending on your connection.*
-
----
-
-## 📂 Project Structure
-
-```text
-.
-├── docker-compose.yml       # Multi-container orchestration
-├── Dockerfile               # Unified image for API and Celery Worker
-├── pyproject.toml           # uv dependencies
-├── src/
-│   ├── api/                 # FastAPI routes, Webhooks, Pydantic models
-│   ├── core/                # JSON structured logger, Prometheus metrics
-│   ├── evaluation/          # LLM-as-a-judge scoring logic
-│   ├── generation/          # Async LLM streaming (Claude/OpenAI/Ollama)
-│   ├── ingestion/           # Git loader, SHA-256 Diff Engine, Qdrant indexer
-│   ├── parsers/             # Tree-sitter AST parsers (Java, Python, JS/TS)
-│   ├── retrieval/           # Hybrid search + FastEmbed Cross-Encoder reranker
-│   └── workers/             # Celery app initialization and background tasks
-└── tests/
-    └── run_evals.py         # Automated regression test suite for the RAG Triad
-
-```
-
----
-
-## 💻 API Usage
-
-Once running, interactive Swagger documentation is available at: `http://localhost:8000/docs`.
-
-### 1. Chat with the Codebase (SSE Stream)
-
-```bash
-curl -X POST "http://localhost:8000/api/v1/chat" \
-     -H "Content-Type: application/json" \
-     -d '{
-           "repo_name": "repos/your-org/your-repo", 
-           "query": "Where is the JWT token validated?"
-         }'
-
-```
-
-### 2. Manual Repository Ingestion (Async Job)
-
-Submit a Git URL or mapped local directory. The API responds instantly with a Celery task ID.
-
-```bash
-curl -X POST "http://localhost:8000/api/v1/repos" \
-     -H "Content-Type: application/json" \
-     -d '{"target": "https://github.com/your-org/your-repo"}'
-
-```
-
-### 3. Check Ingestion Status
-
-```bash
-curl "http://localhost:8000/api/v1/repos/task/<TASK_ID>"
-
-```
-
----
-
-## 🚀 CI/CD Integration (Zero-Touch Sync)
-
-You can configure GitHub to automatically update your AI's knowledge base the moment a developer merges a Pull Request to the `main` branch. The API utilizes HMAC-SHA256 to cryptographically verify all payloads.
-
-### GitHub Webhook Setup
-
-1. Go to your repository on GitHub ➔ **Settings** ➔ **Webhooks** ➔ **Add webhook**.
-2. **Payload URL:** `https://your-api-domain.com/api/v1/webhooks/github`
-*(Use [ngrok](https://ngrok.com/) if testing locally: `ngrok http 8000`)*
-3. **Content type:** `application/json`
-4. **Secret:** Paste your `GITHUB_WEBHOOK_SECRET` from your `.env` file.
-5. **Which events?** Select **"Just the push event."**
-6. Save.
-
-When a push occurs, GitHub pings the API, FastAPI verifies the signature, and Celery seamlessly diffs and updates your Qdrant vectors in the background.
-
----
-
-## 🛠️ Development & Evaluation
-
-Use `uv` for lightning-fast dependency management.
-
-**Install local dependencies:**
-
-```bash
+# With uv
 uv sync
 
+# Or with pip
+pip install -e .
 ```
 
-**Run the Automated Evaluation Suite:**
-Whenever you tweak chunk sizes, re-ranker thresholds, or AST parsing logic, run the test suite to mathematically prove your changes improved system accuracy:
+### Configure
+
+Copy and edit the env file:
 
 ```bash
-python tests/run_evals.py
-
+cp .env.example .env
 ```
 
-**View Metrics:**
-Prometheus metrics (TTFT, latency, indexing throughput, active workers) are exposed at:
-`http://localhost:8000/metrics`
+```env
+# Qdrant stores data here (no Docker needed)
+QDRANT_PATH=./data/qdrant_db
+
+# Cloud LLM (optional, falls back to Ollama if all empty)
+ANTHROPIC_API_KEY=
+GOOGLE_API_KEY=
+OPENAI_API_KEY=
+
+# Local LLM fallback
+OLLAMA_MODEL=qwen2.5-coder:3b
+```
+
+## Usage
+
+### CLI Pipeline
+
+Edit the constants at the top of `src/main.py`:
+
+```python
+REPO_URL = "https://github.com/fastapi/fastapi.git"
+QUERY = "How does FastAPI handle dependency injection?"
+```
+
+Run:
+
+```bash
+python -m src.main
+```
+
+This does two steps:
+1. **Ingest** — clones repo, AST-parses files, embeds, indexes to Qdrant
+2. **Query** — hybrid search + LLM streaming response to terminal
+
+### API Server
+
+```bash
+uvicorn src.api.server:app --port 8000
+```
+
+Swagger docs at `http://localhost:8000/docs`
+
+### API Endpoints
+
+#### Ingest a repository
+
+```bash
+curl -X POST http://localhost:8000/api/v1/repos \
+  -H "Content-Type: application/json" \
+  -d '{"target": "https://github.com/user/repo.git"}'
+```
+
+Returns `202` with status. Ingestion runs in background.
+
+#### Check ingestion status
+
+```bash
+curl http://localhost:8000/api/v1/repos/status/repos/user/repo
+```
+
+#### List indexed repos
+
+```bash
+curl http://localhost:8000/api/v1/repos
+```
+
+#### Search code
+
+```bash
+curl -X POST http://localhost:8000/api/v1/retrieve \
+  -H "Content-Type: application/json" \
+  -d '{"query": "authentication middleware", "repo_name": "repos/user/repo"}'
+```
+
+#### Chat (streaming)
+
+```bash
+curl -X POST http://localhost:8000/api/v1/chat \
+  -H "Content-Type: application/json" \
+  -d '{
+    "repo_name": "repos/user/repo",
+    "messages": [{"role": "user", "content": "How does auth work?"}]
+  }'
+```
+
+## How It Works
+
+```
+Git URL / Local Path
+        │
+        ▼
+   repo_loader()          ← Clone or read files, SHA-256 hash each
+        │
+        ▼
+  IngestionDiffEngine     ← Compare hashes against Qdrant, find new/modified/deleted
+        │
+        ▼
+   GlobalParser           ← Tree-sitter AST → functions, classes, methods
+        │
+        ▼
+  encode_dual_vectors()   ← Nomic dense + BM42 sparse embeddings
+        │
+        ▼
+  add_points_to_db()      ← Upsert hybrid vectors to Qdrant (embedded)
+        │
+        ▼
+  retrieve_hybrid()       ← RRF fusion search (dense + sparse prefetch)
+        │
+        ▼
+  consolidate_results()   ← Score filter + per-file merge + line-order sort
+        │
+        ▼
+  stream_rag_response()   ← Claude / Gemini / OpenAI / Ollama streaming
+```
+
+## Local Path Ingestion
+
+Index a local project without cloning:
+
+```bash
+# In main.py
+REPO_URL = "/home/user/projects/my-app"
+```
+
+Or via API:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/repos \
+  -d '{"target": "/absolute/path/to/project"}'
+```
+
+## License
+
+MIT
