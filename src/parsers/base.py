@@ -7,7 +7,7 @@ from tree_sitter import Language, Node, Parser
 
 
 class EntityContext(BaseModel):
-    """Contextual metadata for the vector database."""
+    """Contextual metadata attached to each parsed code entity."""
 
     file_path: str = ""
     parent_symbol: str = ""
@@ -15,11 +15,12 @@ class EntityContext(BaseModel):
     modifiers: List[str] = Field(default_factory=list)
     exported: bool = False
     default_export: bool = False
-    framework: str = "typescript"
+    # Empty string means "no specific framework detected"
+    framework: str = ""
 
 
 class EntityPayload(BaseModel):
-    """Strictly typed payload representing a parsed code chunk."""
+    """Strictly typed payload representing a single parsed code chunk."""
 
     name: str
     symbol_path: str
@@ -33,11 +34,9 @@ class EntityPayload(BaseModel):
 
 
 class BaseLangParser(ABC):
-    """
-    Abstract Base Class for language-specific RAG parsers.
-    """
+    """Abstract base class for all language-specific AST parsers."""
 
-    def __init__(self, lang_name: str, grammar: Any):
+    def __init__(self, lang_name: str, grammar: Any) -> None:
         self.lang_name = lang_name
         self.language = Language(grammar)
         self.parser = Parser(self.language)
@@ -45,61 +44,48 @@ class BaseLangParser(ABC):
 
     @abstractmethod
     def _load_queries(self) -> Dict[str, str]:
-        """
-        Must return a dictionary mapping query names to S-expression strings.
-        Example: {"entities": "(class_declaration) @class"}
-        """
-        pass
+        """Must return a dict mapping query names to S-expression strings."""
 
     @abstractmethod
     def extract_entities(
         self, tree: Node, source: bytes, file_path: str
     ) -> List[EntityPayload]:
-        """
-        Language-specific logic to map query captures to EntityPayload models.
-        """
-        pass
+        """Language-specific logic to map Tree-sitter captures to EntityPayloads."""
 
     def parse(self, code: str, file_path: str = "") -> List[EntityPayload]:
-        """Parses the source code and returns validated entity payloads."""
+        """Parses source code and returns deduplicated, sorted entity payloads."""
         source_bytes = code.encode("utf-8")
         tree = self.parser.parse(source_bytes)
-
         entities = self.extract_entities(tree.root_node, source_bytes, file_path)
         return self._dedupe_entities(entities)
 
-    # --- Shared Utilities ---
+    # --- Shared utilities ---
+
     def get_text(self, node: Node, source: bytes) -> str:
-        """Safely extracts text from a tree-sitter node"""
-        return source[node.start_byte : node.end_byte].decode("utf-8", errors="ignore")
+        """Safely extracts UTF-8 text from a tree-sitter node."""
+        return source[node.start_byte: node.end_byte].decode("utf-8", errors="ignore")
 
     def compact_ws(self, text: str) -> str:
-        """Removes excessive whitespace"""
+        """Collapses runs of whitespace to a single space."""
         return re.sub(r"\s+", " ", text).strip()
 
     def run_query(self, query_key: str, node: Node) -> Dict[str, List[Node]]:
-        """Executes a tree-sitter query against a node."""
+        """Executes a named tree-sitter query against a node."""
         query_str = self.queries.get(query_key)
         if not query_str:
             return {}
-
         query = self.language.query(query_str)
         return query.captures(node)
 
     def _dedupe_entities(self, entities: List[EntityPayload]) -> List[EntityPayload]:
-        """Safety deduplication based on symbol path and line numbers."""
-        seen = set()
-        unique = []
+        """Removes duplicate entities (same path + type + line range) and sorts by line."""
+        seen: set[tuple] = set()
+        unique: list[EntityPayload] = []
         for entity in entities:
-            key = (
-                entity.symbol_path,
-                entity.code_type,
-                entity.line_from,
-                entity.line_to,
-            )
+            key = (entity.symbol_path, entity.code_type, entity.line_from, entity.line_to)
             if key not in seen:
                 seen.add(key)
                 unique.append(entity)
 
-        unique.sort(key=lambda item: (item.line_from, item.line_to))
+        unique.sort(key=lambda e: (e.line_from, e.line_to))
         return unique

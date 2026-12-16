@@ -1,31 +1,31 @@
-import uuid
 import logging
+import uuid
 from pathlib import Path
 
-from src.core.config import settings
+from src.config import settings
 from src.parsers.java.parser import JavaParser
 from src.parsers.models import ParsedChunk
 from src.parsers.python.parser import PythonParser
 from src.parsers.typescript.parser import TypeScriptParser
-from src.parsers.utils import sanitize_html_for_rag
 
 logger = logging.getLogger(__name__)
 
 EXTENSION_MAP = {
     ".ts": "typescript",
-    ".tsx": "typescript",
+    ".tsx": "tsx",
     ".js": "javascript",
-    ".jsx": "javascript",
+    ".jsx": "jsx",
     ".java": "java",
     ".py": "python",
-    ".html": "html",
-    ".md": "markdown",
 }
 
 
 class GlobalParser:
+    """Routes source files to Tree-sitter AST parsers with overlapping text-chunk fallback."""
+
     def __init__(self):
-        self.ts_parser = TypeScriptParser()
+        self.ts_parser = TypeScriptParser(use_tsx=False)
+        self.tsx_parser = TypeScriptParser(use_tsx=True)
         self.py_parser = PythonParser()
         self.java_parser = JavaParser()
 
@@ -35,30 +35,35 @@ class GlobalParser:
         return str(uuid.uuid5(uuid.NAMESPACE_DNS, unique_string))
 
     def parse_file(self, file_path: str, content: str) -> list[ParsedChunk]:
-        """Routes the file to the correct parsing strategy."""
+        """Parses a file with AST where supported, falling back to overlapping text chunks."""
         if not content.strip():
             return []
 
         ext = Path(file_path).suffix.lower()
-        language = EXTENSION_MAP.get(ext, "unknown")
+        language = EXTENSION_MAP.get(ext, ext.lstrip(".") or "text")
 
-        parsers = {
-            "typescript": lambda: self._parse_ast(self.ts_parser, file_path, content, language),
-            "javascript": lambda: self._parse_ast(self.ts_parser, file_path, content, language),
-            "python": lambda: self._parse_ast(self.py_parser, file_path, content, "python"),
-            "java": lambda: self._parse_ast(self.java_parser, file_path, content, "java"),
-            "html": lambda: self._parse_html(file_path, content),
-            "markdown": lambda: self._parse_markdown(file_path, content),
+        ast_parsers = {
+            "typescript": (self.ts_parser, "typescript"),
+            "javascript": (self.ts_parser, "javascript"),
+            "tsx": (self.tsx_parser, "typescript"),
+            "jsx": (self.tsx_parser, "javascript"),
+            "python": (self.py_parser, "python"),
+            "java": (self.java_parser, "java"),
         }
 
-        parser_fn = parsers.get(language)
-        if parser_fn:
-            return parser_fn()
-        return self._parse_raw(file_path, content, language)
+        if language in ast_parsers:
+            parser, canonical_lang = ast_parsers[language]
+            chunks = self._parse_ast(parser, file_path, content, canonical_lang)
+            if chunks:
+                return chunks
+            logger.info("AST yielded 0 entities for %s; falling back to text chunking", file_path)
+            return self._chunk_text(file_path, content, canonical_lang, code_type="text_fallback")
+
+        return self._chunk_text(file_path, content, language, code_type="raw_text")
 
     def _parse_ast(self, parser, file_path: str, content: str, language: str) -> list[ParsedChunk]:
         """Unified AST parsing for all Tree-sitter supported languages."""
-        chunks = []
+        chunks: list[ParsedChunk] = []
         try:
             for entity in parser.parse(content, file_path):
                 chunk_id = self._generate_chunk_id(
@@ -84,45 +89,59 @@ class GlobalParser:
                     code=entity.snippet,
                     metadata=metadata,
                 ))
-        except Exception as e:
-            logger.error(f"AST parsing failed for {file_path}: {e}")
+        except Exception as exc:
+            logger.warning("AST parsing failed for %s (%s); will fall back to text chunking", file_path, exc)
+            return []
         return chunks
 
-    def _parse_html(self, file_path: str, content: str) -> list[ParsedChunk]:
-        try:
-            clean_html = sanitize_html_for_rag(content)
-            if clean_html:
-                return [ParsedChunk(
-                    chunk_id=self._generate_chunk_id(file_path, "template"),
+    def _chunk_text(
+        self,
+        file_path: str,
+        content: str,
+        language: str,
+        code_type: str = "text_chunk",
+    ) -> list[ParsedChunk]:
+        """Splits non-AST or AST-fallback content into overlapping character windows."""
+        # shortcut: character-window text splitter, upgrade to token-aware splitter if model context limits shrink
+        text = content.strip()
+        if not text:
+            return []
+
+        size = max(1, settings.chunk_size)
+        overlap = min(max(0, settings.chunk_overlap), size - 1) if size > 1 else 0
+        step = size - overlap
+
+        chunks: list[ParsedChunk] = []
+        file_name = Path(file_path).name
+        start = 0
+        idx = 0
+
+        while start < len(content):
+            end = min(start + size, len(content))
+            if end < len(content):
+                newline_pos = content.rfind("\n", start + step // 2, end)
+                if newline_pos > start:
+                    end = newline_pos + 1
+
+            piece = content[start:end].strip()
+            if piece:
+                line_from = content.count("\n", 0, start) + 1
+                line_to = content.count("\n", 0, end) + 1
+                chunks.append(ParsedChunk(
+                    chunk_id=self._generate_chunk_id(file_path, code_type, idx),
                     file_path=file_path,
-                    language="html",
-                    code_type="template",
-                    name=Path(file_path).name,
+                    language=language,
+                    code_type=code_type,
+                    name=f"{file_name}#part{idx + 1}",
                     parent="",
-                    code=clean_html,
-                )]
-        except Exception as e:
-            logger.error(f"HTML parsing failed for {file_path}: {e}")
-        return []
+                    code=piece,
+                    metadata={"line_from": line_from, "line_to": line_to},
+                ))
+                idx += 1
 
-    def _parse_markdown(self, file_path: str, content: str) -> list[ParsedChunk]:
-        return [ParsedChunk(
-            chunk_id=self._generate_chunk_id(file_path, "markdown"),
-            file_path=file_path,
-            language="markdown",
-            code_type="documentation",
-            name=Path(file_path).name,
-            parent="",
-            code=content,
-        )]
+            if end >= len(content):
+                break
+            next_start = max(start + 1, end - overlap)
+            start = next_start
 
-    def _parse_raw(self, file_path: str, content: str, language: str) -> list[ParsedChunk]:
-        return [ParsedChunk(
-            chunk_id=self._generate_chunk_id(file_path, "raw_text"),
-            file_path=file_path,
-            language=language,
-            code_type="raw_text",
-            name=Path(file_path).name,
-            parent="",
-            code=content[:settings.context_size],
-        )]
+        return chunks
