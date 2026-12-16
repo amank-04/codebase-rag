@@ -184,13 +184,14 @@ class TypeScriptParser(BaseLangParser):
                     if not parent_def:
                         continue
 
-                    if (
-                        parent_def.type == "variable_declarator"
-                        and parent_def.parent in def_map
-                    ):
-                        if def_map[parent_def.parent]["name_node"] is None:
+                    if parent_def.type == "variable_declarator":
+                        if parent_def in def_map and def_map[parent_def]["name_node"] is None:
+                            def_map[parent_def]["name_node"] = node
+                        if (
+                            parent_def.parent in def_map
+                            and def_map[parent_def.parent]["name_node"] is None
+                        ):
                             def_map[parent_def.parent]["name_node"] = node
-
                     elif parent_def in def_map:
                         if def_map[parent_def]["name_node"] is None:
                             def_map[parent_def]["name_node"] = node
@@ -198,6 +199,11 @@ class TypeScriptParser(BaseLangParser):
         # construct payloads
         for node, data in def_map.items():
             ent_type = data["type"]
+            if ent_type == "variable" and any(
+                child in def_map and def_map[child]["type"] == "arrow"
+                for child in node.children
+            ):
+                continue
             name_node = data["name_node"]
 
             name = (

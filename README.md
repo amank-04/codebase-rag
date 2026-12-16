@@ -1,223 +1,73 @@
 # Codebase RAG
 
-Local-first RAG engine for chatting with any codebase. Uses **Tree-sitter AST parsing** for structure-aware chunking and **Qdrant hybrid search** (dense + sparse vectors) for retrieval.
-
-No Docker, no Redis, no Celery. Single Python process. Embedded vector database.
-
-## Features
-
-- **AST-Aware Chunking** — Tree-sitter parses Python, Java, TypeScript/JavaScript into functions, classes, methods (not arbitrary text splits)
-- **Hybrid Search** — Nomic dense embeddings + BM42 sparse vectors with RRF fusion
-- **Diff Engine** — SHA-256 file hashing. Only new/modified files get re-parsed and re-embedded on subsequent runs
-- **Multi-Provider LLM** — Priority chain: Claude → Gemini → OpenAI → Ollama (local fallback)
-- **Streaming** — Async token streaming via FastAPI SSE
-- **Cross-Encoder Reranker** — Optional BAAI/bge-reranker-base for precision filtering
-
-## Tech Stack
-
-| Layer | Technology |
-|-------|-----------|
-| Parsing | Tree-sitter (Python, TypeScript, Java grammars) |
-| Dense Embeddings | Nomic `nomic-embed-text-v1.5` via FastEmbed (CPU) |
-| Sparse Embeddings | Qdrant `bm42-all-minilm-l6-v2-attentions` via FastEmbed |
-| Vector DB | Qdrant Embedded (local storage, no Docker) |
-| API | FastAPI + Uvicorn |
-| LLM | Anthropic / Google / OpenAI / Ollama |
-| Git | GitPython |
-
-## Project Structure
-
-```
-src/
-├── api/
-│   ├── models.py          # Request models
-│   ├── routes.py           # REST endpoints
-│   └── server.py           # FastAPI app
-├── core/
-│   ├── config.py           # Pydantic settings (.env)
-│   └── logger.py           # Logging setup
-├── generation/
-│   ├── llm.py              # Multi-provider LLM streaming
-│   └── prompt.py           # System prompt template
-├── ingestion/
-│   ├── diff_engine.py      # SHA-256 delta detection
-│   ├── embedder.py         # Dense + sparse encoding
-│   ├── indexer.py          # Qdrant upsert + hybrid search
-│   ├── loader.py           # Git clone / local file reading
-│   └── rerank.py           # Cross-encoder reranker
-├── parsers/
-│   ├── base.py             # Abstract parser + Tree-sitter base
-│   ├── models.py           # ParsedChunk dataclass
-│   ├── parser.py           # GlobalParser (routes by extension)
-│   ├── python/             # Python grammar + queries
-│   ├── typescript/         # TS/JS grammar + queries
-│   └── java/               # Java grammar + queries
-├── utils/
-│   ├── loader_helper.py    # Excluded dirs/files/extensions
-│   └── postprocess.py      # Score filtering + per-file merging
-└── main.py                 # CLI pipeline entry point
-```
+Minimal codebase RAG: clone a repo, chunk it, store dense + sparse vectors in Qdrant, retrieve with hybrid search, and answer with an LLM.
 
 ## Setup
 
-### Prerequisites
-
-- Python 3.12
-- [uv](https://github.com/astral-sh/uv) (recommended) or pip
-- Ollama running locally (if no cloud API keys)
-
-### Install
-
 ```bash
-git clone <repo-url>
-cd codebase-rag
-
-# With uv
 uv sync
-
-# Or with pip
-pip install -e .
-```
-
-### Configure
-
-Copy and edit the env file:
-
-```bash
 cp .env.example .env
 ```
 
-```env
-# Qdrant stores data here (no Docker needed)
-QDRANT_PATH=./data/qdrant_db
+Set in `.env`:
+- `QDRANT_URL` — local Docker (`http://localhost:6333`) or Qdrant Cloud URL (+ `QDRANT_API_KEY`)
+- One LLM key: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_API_KEY`, or a running Ollama
 
-# Cloud LLM (optional, falls back to Ollama if all empty)
-ANTHROPIC_API_KEY=
-GOOGLE_API_KEY=
-OPENAI_API_KEY=
-
-# Local LLM fallback
-OLLAMA_MODEL=qwen2.5-coder:3b
-```
-
-## Usage
-
-### CLI Pipeline
-
-Edit the constants at the top of `src/main.py`:
-
-```python
-REPO_URL = "https://github.com/fastapi/fastapi.git"
-QUERY = "How does FastAPI handle dependency injection?"
-```
-
-Run:
+Local Qdrant (optional):
 
 ```bash
-python -m src.main
+docker run -p 6333:6333 qdrant/qdrant
 ```
 
-This does two steps:
-1. **Ingest** — clones repo, AST-parses files, embeds, indexes to Qdrant
-2. **Query** — hybrid search + LLM streaming response to terminal
+## Data flow
 
-### API Server
+1. **Models** — check the FastEmbed cache; pull Nomic (dense) and BM42 (sparse) if missing.
+2. **Ingest** — clone the repo, compare file SHA-256 hashes with Qdrant, and skip unchanged files.
+3. **Chunk** — parse Python, TypeScript/JavaScript, and Java with Tree-sitter; use overlapping text chunks for other files or AST failures.
+4. **Embed** — per file, generate dense + sparse vectors and upsert to Qdrant.
+5. **Retrieve** — hybrid dense + sparse RRF search, merge snippets per file; return `Not found` if nothing relevant matches.
+6. **Answer** — send retrieved code + question to `Claude -> GPT -> Gemini -> Ollama` and return the first success.
+
+## Run
+
+CLI (edit `REPO_URL` and `QUERY` in `src/main.py`):
 
 ```bash
-uvicorn src.api.server:app --port 8000
+uv run python -m src.main
 ```
 
-Swagger docs at `http://localhost:8000/docs`
-
-### API Endpoints
-
-#### Ingest a repository
+API:
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/repos \
-  -H "Content-Type: application/json" \
-  -d '{"target": "https://github.com/user/repo.git"}'
+uv run uvicorn src.api:app --port 8000
 ```
-
-Returns `202` with status. Ingestion runs in background.
-
-#### Check ingestion status
 
 ```bash
-curl http://localhost:8000/api/v1/repos/status/repos/user/repo
+curl -X POST http://localhost:8000/repos \
+  -H 'Content-Type: application/json' \
+  -d '{"repo_url":"https://github.com/user/repo.git"}'
+
+curl 'http://localhost:8000/repos/query?repo_url=https://github.com/user/repo.git&query=How%20does%20auth%20work%3F'
 ```
 
-#### List indexed repos
+`POST /repos` indexes a repo; `GET /repos/query` only reads the existing index. API docs: `/docs`.
+
+## Docker
 
 ```bash
-curl http://localhost:8000/api/v1/repos
+docker build -t codebase-rag .
+docker run --rm -p 8000:8000 \
+  -e QDRANT_URL=https://your-cluster.qdrant.tech \
+  -e QDRANT_API_KEY=your_qdrant_key \
+  -e GOOGLE_API_KEY=your_gemini_key \
+  -v codebase-rag-models:/app/data/model_cache \
+  codebase-rag
 ```
 
-#### Search code
+The container serves the API on port 8000.
+
+## Tests
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/retrieve \
-  -H "Content-Type: application/json" \
-  -d '{"query": "authentication middleware", "repo_name": "repos/user/repo"}'
+uv run pytest tests/ -v
 ```
-
-#### Chat (streaming)
-
-```bash
-curl -X POST http://localhost:8000/api/v1/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "repo_name": "repos/user/repo",
-    "messages": [{"role": "user", "content": "How does auth work?"}]
-  }'
-```
-
-## How It Works
-
-```
-Git URL / Local Path
-        │
-        ▼
-   repo_loader()          ← Clone or read files, SHA-256 hash each
-        │
-        ▼
-  IngestionDiffEngine     ← Compare hashes against Qdrant, find new/modified/deleted
-        │
-        ▼
-   GlobalParser           ← Tree-sitter AST → functions, classes, methods
-        │
-        ▼
-  encode_dual_vectors()   ← Nomic dense + BM42 sparse embeddings
-        │
-        ▼
-  add_points_to_db()      ← Upsert hybrid vectors to Qdrant (embedded)
-        │
-        ▼
-  retrieve_hybrid()       ← RRF fusion search (dense + sparse prefetch)
-        │
-        ▼
-  consolidate_results()   ← Score filter + per-file merge + line-order sort
-        │
-        ▼
-  stream_rag_response()   ← Claude / Gemini / OpenAI / Ollama streaming
-```
-
-## Local Path Ingestion
-
-Index a local project without cloning:
-
-```bash
-# In main.py
-REPO_URL = "/home/user/projects/my-app"
-```
-
-Or via API:
-
-```bash
-curl -X POST http://localhost:8000/api/v1/repos \
-  -d '{"target": "/absolute/path/to/project"}'
-```
-
-## License
-
-MIT
